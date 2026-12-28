@@ -236,6 +236,7 @@ describe('形のエラー', () => {
     ['点だけのホスト', 'https://../'],
     ['途中の空白', 'https://shop.example/a b'],
     ['向きを変える文字', 'https://shop.example/\u202Egpj'],
+    ['見えない異体字の印', 'https://shop.example/a\u{E0100}\u{E01EF}'],
     ['範囲外のポート', 'https://shop.example:99999/'],
     ['長すぎる', `https://shop.example/${'a'.repeat(LIMITS.url)}`],
   ])('url の %s を断る', (_name, url) => {
