@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, messageOf } from './api.ts';
 import { Icon } from './icons.tsx';
-import { Alert } from './parts.tsx';
+import { useOffline } from './offline/connection.ts';
+import { Alert, OfflineNote } from './parts.tsx';
 import { cancelPasskey, PasskeyError, registerPasskey } from './passkey.ts';
 
 /** この端末のパスキーを登録する画面。初めてのログインの後と、設定から開く */
@@ -12,6 +13,7 @@ export function AddPasskey(props: {
   loginAgain?: () => Promise<boolean>;
 }) {
   const [message, setMessage] = useState('');
+  const isOffline = useOffline();
   /** 何回目の操作か。端末の窓が閉じたことに気づけなくても、押し直せるようにする */
   const latest = useRef(0);
   useEffect(
@@ -59,7 +61,13 @@ export function AddPasskey(props: {
       </main>
       <footer>
         {message && <Alert>{message}</Alert>}
-        <button type="button" className="button" onClick={() => void register()}>
+        <OfflineNote>パスキーの登録は、つながってからできます。</OfflineNote>
+        <button
+          type="button"
+          className="button"
+          disabled={isOffline}
+          onClick={() => void register()}
+        >
           パスキーを登録
         </button>
         <button type="button" className="button secondary" onClick={props.onLater}>

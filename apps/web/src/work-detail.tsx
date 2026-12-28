@@ -1,14 +1,16 @@
 import type { SourceKind, Work, Yarn } from '@amizu/contract';
 import { type ReactNode, useState } from 'react';
 import { ConfirmSheet } from './confirm-sheet.tsx';
-import { changeVisibility, deleteWork, getWork, messageOf, photoUrl } from './api.ts';
+import { changeVisibility, deleteWork, getWork, messageOf } from './api.ts';
 import { Icon } from './icons.tsx';
 import { PHOTO_VIEWS, SOURCE_KINDS, VISIBILITIES } from './labels.ts';
-import { Alert, Header, Link, LoadFailed, Loading } from './parts.tsx';
+import { useOffline } from './offline/connection.ts';
+import { Alert, Header, Link, LoadFailed, Loading, OfflineNote } from './parts.tsx';
 import { goTo } from './path.ts';
 import { momentText } from './pattern-text.ts';
 import { loadPattern, type LoadedPattern, patternKey } from './pattern-data.ts';
 import { patternBase, type PatternPlace, PatternView, Unreadable } from './pattern-view.tsx';
+import { Photo } from './photo.tsx';
 import { Sheet } from './sheet.tsx';
 import { useCopy } from './use-copy.ts';
 import { useLoaded } from './use-loaded.ts';
@@ -31,6 +33,7 @@ export function WorkDetail(props: { id: string; tab: Tab; number?: number | unde
   const [now] = useState(Date.now);
   const [place, setPlace] = useState<PatternPlace>({ part: null, view: 'table' });
   const isWide = useWide();
+  const isOffline = useOffline();
   if (result.state !== 'ready') {
     return (
       <>
@@ -72,6 +75,7 @@ export function WorkDetail(props: { id: string; tab: Tab; number?: number | unde
         )}
       </div>
       {work.status === 'waiting' && <AskAgent name={work.name} />}
+      {canConfirm && <OfflineNote>確定は、つながってからできます。</OfflineNote>}
       {latest && (
         <div className="columns">
           {hasPhotos && (isWide || canConfirm) ? (
@@ -92,6 +96,7 @@ export function WorkDetail(props: { id: string; tab: Tab; number?: number | unde
             <button
               type="button"
               className="button"
+              disabled={isOffline}
               onClick={() => {
                 setOpen('confirm');
               }}
@@ -243,7 +248,7 @@ function Photos({ work: { id, photos } }: { work: Work }) {
   const [first] = photos;
   if (!first) {
     return (
-      <Link to={`/works/${id}/edit`} className="add-photos">
+      <Link to={`/works/${id}/edit`} online className="add-photos">
         <Icon name="camera" />
         写真を足す
       </Link>
@@ -254,7 +259,7 @@ function Photos({ work: { id, photos } }: { work: Work }) {
       <div className="photos">
         {photos.slice(0, 2).map((photo) => (
           <Link key={photo.id} to={`/works/${id}/photos/${photo.id}`}>
-            <img src={photoUrl(id, photo.id)} alt={`${PHOTO_VIEWS[photo.view]}の写真`} />
+            <Photo workId={id} id={photo.id} alt={`${PHOTO_VIEWS[photo.view]}の写真`} />
           </Link>
         ))}
       </div>
@@ -329,6 +334,7 @@ function Menu(props: { work: Work; onChange: (work: Work) => void; onClose: () =
   const [asking, setAsking] = useState(false);
   const [message, setMessage] = useState('');
   const isMounted = useMounted();
+  const isOffline = useOffline();
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -360,10 +366,11 @@ function Menu(props: { work: Work; onChange: (work: Work) => void; onClose: () =
         <h2>「{work.name}」を削除しますか</h2>
         <p>{lost.length > 0 && `${lost.join('と、')}もすべて消えます。`}元に戻せません。</p>
         {message && <Alert>{message}</Alert>}
+        <OfflineNote>削除は、つながってからできます。</OfflineNote>
         <button
           type="button"
           className="button danger"
-          disabled={busy}
+          disabled={busy || isOffline}
           onClick={() => void remove()}
         >
           削除する
@@ -376,7 +383,8 @@ function Menu(props: { work: Work; onChange: (work: Work) => void; onClose: () =
   }
   return (
     <Sheet key="menu" label="作品のメニュー" busy={busy} onClose={onClose}>
-      <Link to={`/works/${work.id}/edit`} className="menu-item">
+      <OfflineNote>直すのは、つながってからできます。</OfflineNote>
+      <Link to={`/works/${work.id}/edit`} online className="menu-item">
         <Icon name="edit" />
         <span>
           <strong>作品を直す</strong>
@@ -400,13 +408,14 @@ function Menu(props: { work: Work; onChange: (work: Work) => void; onClose: () =
               role="switch"
               aria-label="全員に見せる"
               checked={work.visibility === 'shared'}
-              disabled={busy}
+              disabled={busy || isOffline}
               onChange={(event) => void share(event.target.checked)}
             />
           </label>
           <button
             type="button"
             className="menu-item delete"
+            disabled={isOffline}
             onClick={() => {
               setMessage('');
               setAsking(true);

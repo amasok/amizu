@@ -1,13 +1,14 @@
 import type { Work } from '@amizu/contract';
 import { useState } from 'react';
-import { ConfirmSheet } from '../confirm-sheet.tsx';
-import { Icon } from '../icons.tsx';
-import { Header, Link, LoadFailed, Loading } from '../parts.tsx';
-import { goTo } from '../path.ts';
-import { type LoadedPattern, loadWorkAndPattern, patternKey } from '../pattern-data.ts';
-import { patternBase, Unreadable } from '../pattern-view.tsx';
-import { useLoaded } from '../use-loaded.ts';
-import { Compare } from './compare.tsx';
+import { ConfirmSheet } from './confirm-sheet.tsx';
+import { Icon } from './icons.tsx';
+import { useOffline } from './offline/connection.ts';
+import { Header, Link, LoadFailed, Loading, OfflineNote } from './parts.tsx';
+import { goTo } from './path.ts';
+import { type LoadedPattern, loadWorkAndPattern, patternKey } from './pattern-data.ts';
+import { patternBase, Unreadable } from './pattern-view.tsx';
+import { useLoaded } from './use-loaded.ts';
+import { loadSolid, WithModule } from './with-module.tsx';
 
 /** 写真と立体を見比べて、よければ確定する。@param number 省くと、いちばん新しい版 */
 export function ComparePage({ id, number }: { id: string; number: number | undefined }) {
@@ -35,6 +36,7 @@ function Ready(props: { work: Work; loaded: LoadedPattern; onReload: () => void 
   const { work, loaded } = props;
   const { version, pattern } = loaded;
   const { number } = version;
+  const isOffline = useOffline();
   const [isAsking, setAsking] = useState(false);
   const latest = work.latestVersion?.number ?? number;
   const base = patternBase(work.id, number, latest);
@@ -49,19 +51,37 @@ function Ready(props: { work: Work; loaded: LoadedPattern; onReload: () => void 
         </Link>
       </Header>
       <main className="comparing">
-        {pattern ? <Compare work={work} pattern={pattern} /> : <Unreadable />}
+        {pattern ? (
+          <WithModule
+            load={loadSolid}
+            failed={
+              <>
+                <p>3D がなくても、写真と編み図を見て確定できます。</p>
+                <Link to={pathOfPattern}>編み図を見る</Link>
+              </>
+            }
+          >
+            {({ Compare }) => <Compare work={work} pattern={pattern} />}
+          </WithModule>
+        ) : (
+          <Unreadable />
+        )}
       </main>
       <footer>
         {canConfirm ? (
-          <button
-            type="button"
-            className="button"
-            onClick={() => {
-              setAsking(true);
-            }}
-          >
-            これで確定
-          </button>
+          <>
+            <OfflineNote>確定は、つながってからできます。</OfflineNote>
+            <button
+              type="button"
+              className="button"
+              disabled={isOffline}
+              onClick={() => {
+                setAsking(true);
+              }}
+            >
+              これで確定
+            </button>
+          </>
         ) : (
           <Link to={pathOfPattern} className="button secondary">
             編み図を見る

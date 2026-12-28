@@ -38,6 +38,9 @@ const pattern = (parts: object[], accessories: object[] = []) => ({
   accessories,
 });
 
+// 裏で控えを残す読み込みが、終わるときに途中でも、テストの失敗にしない
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 test('320px でも、長い部品名と 40 個の部品と大きい数ではみ出さない', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await signIn(page, 'patterns-9@example.com');
@@ -143,7 +146,7 @@ test('版の履歴から確定した後は、「戻る」1 回で一覧に出る
   await link(page, '版 2').click();
   await button(page, '版 2 を確定する').click();
   await button(page, '確定する').click();
-  await expect(page.getByRole('status')).toHaveText('版 2 を確定しました');
+  await expect(page.getByRole('status').filter({ hasText: '版 2 を確定しました' })).toBeVisible();
   await button(page, '戻る').click();
   await expect(title(page, '作品')).toBeVisible();
 });
@@ -163,7 +166,7 @@ test('「全員」の作品は、別の人が画面から確定できる', async
   await expect(other.getByRole('banner')).toContainText('ほかの人の作品');
   await button(other, 'これで確定').click();
   await button(other, '確定する').click();
-  await expect(other.getByRole('status')).toHaveText('版 1 を確定しました');
+  await expect(other.getByRole('status').filter({ hasText: '版 1 を確定しました' })).toBeVisible();
   await context.close();
 
   await page.reload();

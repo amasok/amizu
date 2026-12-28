@@ -5,11 +5,16 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
 } from 'react';
-import { getSession, logout, type Lost, onLoggedOut } from './api.ts';
+import { checkSession, getSession, logout, type Lost, onLoggedOut } from './api.ts';
 import { Login } from './login.tsx';
+import { isWriting, OfflineBand } from './offline-band.tsx';
+import { useConnection } from './offline/connection.ts';
+import { keepCopies } from './offline/keep.ts';
+import { watchConnection } from './offline/watch.ts';
 import { Alert, Loading } from './parts.tsx';
 import { useLoaded } from './use-loaded.ts';
 
@@ -43,9 +48,35 @@ export function useSignIn(): SignIn {
   return value;
 }
 
+// 圏外では、別のタブはサーバーから断られないので、ログアウトをタブの間で伝える
+const LOGOUT = 'amizu-logout';
+function tellLogout(): void {
+  const channel = new BroadcastChannel(LOGOUT);
+  channel.postMessage(LOGOUT);
+  channel.close();
+}
+function onLogoutElsewhere(listener: () => void): () => void {
+  const channel = new BroadcastChannel(LOGOUT);
+  channel.onmessage = listener;
+  return () => {
+    channel.close();
+  };
+}
+
 /** ログインしていなければ、どのパスでもログインの画面を出す */
 export function SignInGate({ children }: { children: ReactNode }) {
-  const { result, retry, setValue } = useLoaded(getSession);
+  const { result, retry, setValue } = useLoaded(getSession, '', { keep: true });
+  const { round } = useConnection();
+  const isSignedIn = result.state === 'ready' && result.value !== null;
+  // ログインの前は、圏外で押されたログアウトを、つながったときに伝えるためにも確かめる
+  useEffect(() => watchConnection(isSignedIn ? checkSession : getSession), [isSignedIn]);
+  // 確かめられずに止まっていたら、つながったときに始め直す
+  const start = useEffectEvent(() => {
+    if (result.state === 'failed') retry();
+  });
+  useEffect(() => {
+    if (round > 0) start();
+  }, [round]);
   if (result.state === 'loading') {
     return (
       <main>
@@ -55,15 +86,25 @@ export function SignInGate({ children }: { children: ReactNode }) {
   }
   if (result.state === 'failed') {
     return (
-      <main>
-        <Alert>{result.message}</Alert>
-        <button type="button" className="button secondary" onClick={retry}>
-          もう一度読み込む
-        </button>
-      </main>
+      <>
+        <OfflineBand />
+        <main>
+          <Alert>{result.message}</Alert>
+          <button type="button" className="button secondary" onClick={retry}>
+            もう一度読み込む
+          </button>
+        </main>
+      </>
     );
   }
-  if (!result.value) return <Login onLogin={setValue} />;
+  if (!result.value) {
+    return (
+      <>
+        <OfflineBand />
+        <Login onLogin={setValue} />
+      </>
+    );
+  }
   return (
     <SignedIn session={result.value} onChange={setValue}>
       {children}
@@ -87,6 +128,16 @@ function SignedIn(props: {
     return waiting.current.promise;
   }, []);
   useEffect(() => onLoggedOut(ask), [ask]);
+  useEffect(keepCopies, []);
+  useEffect(
+    () =>
+      onLogoutElsewhere(() => {
+        // 書きかけの入力だけは残し、上にログインの画面を重ねる
+        if (isWriting(window.location.pathname)) void ask('unauthorized');
+        else window.location.replace('/');
+      }),
+    [ask],
+  );
 
   const finish = (next: Session | null) => {
     const same = next?.userId === session.userId;
@@ -105,13 +156,15 @@ function SignedIn(props: {
     <SignInContext
       value={{
         logout: async () => {
-          await logout();
+          await logout(tellLogout);
+          tellLogout();
           // 途中の操作も残さないように、画面ごと読み込み直す
           window.location.replace('/');
         },
         loginAgain: () => ask('old'),
       }}
     >
+      <OfflineBand />
       {props.children}
       {reason && <LoginOver reason={reason} email={session.email} onFinish={finish} />}
     </SignInContext>

@@ -2,7 +2,8 @@ import type { Version, Work } from '@amizu/contract';
 import { useState } from 'react';
 import { getWork, listVersions } from './api.ts';
 import { ConfirmSheet } from './confirm-sheet.tsx';
-import { Header, Link, LoadFailed, Loading } from './parts.tsx';
+import { useOffline } from './offline/connection.ts';
+import { Header, Link, LoadFailed, Loading, OfflineNote } from './parts.tsx';
 import { goBackTo } from './path.ts';
 import { momentText, writerText } from './pattern-text.ts';
 import { useLoaded } from './use-loaded.ts';
@@ -80,13 +81,16 @@ function Item(props: { workId: string; version: Version; isLatest: boolean }) {
 function ConfirmLatest(props: { work: Work; latest: Version | undefined; onReload: () => void }) {
   const { work, latest } = props;
   const [asking, setAsking] = useState(false);
+  const isOffline = useOffline();
   if (latest?.confirmedAt !== null) return null;
   return (
     <>
       <footer>
+        <OfflineNote>確定は、つながってからできます。</OfflineNote>
         <button
           type="button"
           className="button"
+          disabled={isOffline}
           onClick={() => {
             setAsking(true);
           }}

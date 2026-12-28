@@ -30,6 +30,9 @@ const openPattern = async (page: Page, name: string) => {
   await link(page, '編み図').click();
 };
 
+// 裏で控えを残す読み込みが、終わるときに途中でも、テストの失敗にしない
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 test('表 → 記号図 → 段を選ぶ → 印刷する内容を選ぶ → 印刷', async ({ page }) => {
   const errors: string[] = [];
   await watchPrint(page);
@@ -187,6 +190,11 @@ test('縞の長い編み地でも、図も糸の説明も紙からはみ出さ�
 });
 
 test('写真は、読み終わってから印刷する。読めない写真は、次の写真に替える', async ({ page }) => {
+  // 控えを残せない端末では、写真を毎回サーバーから読む
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(window, 'indexedDB');
+    Reflect.deleteProperty(Window.prototype, 'indexedDB');
+  });
   await watchPrint(page);
   await signIn(page, 'charts-3@example.com');
   await page.getByRole('link', { name: '見本のくま' }).click();
@@ -202,7 +210,7 @@ test('写真は、読み終わってから印刷する。読めない写真は�
   // 紙に入れる順。正面が先
   const order = photos.toSorted((a, b) => Number(b.view === 'front') - Number(a.view === 'front'));
   const [first = '', second = '', ...rest] = order.map((photo) => photo.id);
-  await link(page, '編み図').click();
+  await page.goto(`${page.url()}/pattern`);
 
   // 1 枚目は読めず、代わりに入る 2 枚目は遅れて届く。残りは使わない
   let release = () => {};
@@ -242,7 +250,7 @@ test('前の版の画面から履歴に進んで確定しても、確定した�
   await link(page, '版 1').click();
   await button(page, '版 2 を確定する').click();
   await button(page, '確定する').click();
-  await expect(page.getByRole('status').first()).toHaveText('版 2 を確定しました');
+  await expect(page.getByRole('status').filter({ hasText: '版 2 を確定しました' })).toBeVisible();
   await expect(page).toHaveURL(/\/pattern$/);
 
   // 確定した後の画面からも印刷できる

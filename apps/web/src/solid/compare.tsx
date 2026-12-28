@@ -1,7 +1,7 @@
 import type { Work } from '@amizu/contract';
 import { assemblePattern, type Pattern } from '@amizu/pattern';
 import { useMemo, useState } from 'react';
-import { photoUrl } from '../api.ts';
+import { Photo } from '../photo.tsx';
 import { noticesOf, photoNames, sortPhotos } from './labels.ts';
 import { SolidView } from './solid-view.tsx';
 import { DIRECTIONS } from './views.ts';
@@ -31,8 +31,9 @@ export function Compare({ work, pattern }: { work: Work; pattern: Pattern }) {
       <div className="compare">
         <div className="compare-photo">
           {photo ? (
-            <img
-              src={photoUrl(work.id, photo.id)}
+            <Photo
+              workId={work.id}
+              id={photo.id}
               alt={`${work.name}の${names[index] ?? ''}の写真`}
             />
           ) : (

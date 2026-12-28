@@ -1,5 +1,6 @@
 import type { MouseEvent, ReactNode } from 'react';
 import { Icon } from './icons.tsx';
+import { useOffline } from './offline/connection.ts';
 import { goBack, goTo } from './path.ts';
 
 /** アプリの中のリンク。新しいタブで開く操作は、ブラウザに任せる */
@@ -9,13 +10,23 @@ export function Link(props: {
   className?: string;
   label?: string;
   current?: boolean;
+  /** 行き先の画面で通信が要る。圏外では押せなくする */
+  online?: boolean;
   children: ReactNode;
 }) {
+  const isStopped = useOffline() && props.online === true;
   const follow = (event: MouseEvent) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     goTo(props.to, { replace: props.replace ?? false });
   };
+  if (isStopped) {
+    return (
+      <a role="link" aria-disabled="true" className={props.className} aria-label={props.label}>
+        {props.children}
+      </a>
+    );
+  }
   return (
     <a
       href={props.to}
@@ -55,6 +66,10 @@ export const Header = (props: {
     {props.children}
   </header>
 );
+
+/** 圏外の間だけ出す、操作を押せないわけ */
+export const OfflineNote = ({ children }: { children: ReactNode }) =>
+  useOffline() ? <small className="offline-note">{children}</small> : null;
 
 export const Loading = () => <p role="status">読み込んでいます…</p>;
 

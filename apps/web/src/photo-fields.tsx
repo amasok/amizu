@@ -3,6 +3,7 @@ import { type ChangeEvent, useEffect, useRef, useState } from 'react';
 import { Icon } from './icons.tsx';
 import { PHOTO_VIEWS } from './labels.ts';
 import { Alert } from './parts.tsx';
+import { Photo } from './photo.tsx';
 import { type PhotoDraft, type PhotoDrafts, viewForNext } from './photo-drafts.ts';
 import { shrink } from './shrink.ts';
 
@@ -13,6 +14,7 @@ export interface PhotoProblem {
 
 /** 写真を選んで並べる。送るのは、作品を保存するとき */
 export function PhotoFields(props: {
+  workId: string;
   value: PhotoDrafts;
   onChange: (update: (before: PhotoDrafts) => PhotoDrafts) => void;
   /** 選んだ写真を描き直している間は true */
@@ -51,7 +53,15 @@ export function PhotoFields(props: {
             const name = `${String(index + 1)} 枚目`;
             return (
               <li key={photo.id}>
-                <img src={photo.url} alt={`${name}、${PHOTO_VIEWS[photo.view]}の写真`} />
+                {photo.url ? (
+                  <img src={photo.url} alt={`${name}、${PHOTO_VIEWS[photo.view]}の写真`} />
+                ) : (
+                  <Photo
+                    workId={props.workId}
+                    id={photo.id}
+                    alt={`${name}、${PHOTO_VIEWS[photo.view]}の写真`}
+                  />
+                )}
                 <button
                   type="button"
                   aria-label={`${name}の写真を外す`}

@@ -6,9 +6,8 @@ import {
   ApiError,
   changePhoto,
   createWork,
-  getWork,
+  getFreshWork,
   messageOf,
-  photoUrl,
   removePhoto,
   updateWork,
 } from './api.ts';
@@ -23,7 +22,8 @@ import {
   toForm,
 } from './form-values.ts';
 import { Icon } from './icons.tsx';
-import { Alert, Header, Link, LoadFailed, Loading } from './parts.tsx';
+import { useOffline } from './offline/connection.ts';
+import { Alert, Header, Link, LoadFailed, Loading, OfflineNote } from './parts.tsx';
 import { goBack, goTo } from './path.ts';
 import { draftsOf, type PhotoDrafts, savePhotos } from './photo-drafts.ts';
 import { PhotoFields, usePhotoFiles } from './photo-fields.tsx';
@@ -53,7 +53,7 @@ export function NewWork({ details }: { details: boolean }) {
 }
 
 export function EditWork({ id, details }: { id: string; details: boolean }) {
-  const { result, retry } = useLoaded(getWork, id);
+  const { result, retry } = useLoaded(getFreshWork, id, { keep: true });
   if (result.state === 'ready') return <EditForm work={result.value} details={details} />;
   return (
     <>
@@ -81,7 +81,7 @@ function EditForm({ work, details }: { work: Work; details: boolean }) {
       back={detail}
       details={details}
       initial={toForm(work)}
-      initialPhotos={draftsOf(work.photos, (id) => photoUrl(work.id, id))}
+      initialPhotos={draftsOf(work.photos)}
       submitLabel="保存する"
       savedText="写真のほかは保存しました。"
       save={async (fields) => {
@@ -91,7 +91,7 @@ function EditForm({ work, details }: { work: Work; details: boolean }) {
         } catch (error) {
           if (!(error instanceof ApiError && error.code === 'conflict')) throw error;
           // 前の保存が済んで、応答だけが届かなかったのなら、そのまま続ける
-          const now = await getWork(work.id);
+          const now = await getFreshWork(work.id);
           if (!isSaved(now, fields)) throw error;
           setSaved(now);
         }
@@ -127,6 +127,7 @@ function WorkForm(props: {
   const [message, setMessage] = useState('');
   const [failures, setFailures] = useState<string[]>([]);
   const isMounted = useMounted();
+  const isOffline = useOffline();
   /** 1 つの欄を書き換える関数 */
   const set =
     <K extends keyof FormValues>(key: K) =>
@@ -173,6 +174,7 @@ function WorkForm(props: {
       <form onSubmit={(event) => void submit(event)} noValidate>
         <main>
           <PhotoFields
+            workId={workId}
             value={drafts}
             onChange={setDrafts}
             preparing={files.preparing}
@@ -211,7 +213,14 @@ function WorkForm(props: {
               </p>
             </Alert>
           )}
-          <button type="submit" className="button" disabled={progress !== '' || files.preparing}>
+          <OfflineNote>
+            保存は、つながってからできます。この画面を閉じなければ、入力は残ります。
+          </OfflineNote>
+          <button
+            type="submit"
+            className="button"
+            disabled={progress !== '' || files.preparing || isOffline}
+          >
             {progress || submitLabel}
           </button>
         </footer>
