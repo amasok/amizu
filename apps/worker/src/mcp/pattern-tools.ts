@@ -6,13 +6,14 @@ import {
   PATTERN_LIMITS,
   stitchCounts,
 } from '@amizu/pattern';
-import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
+import type { CallToolResult } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { patternStore } from '../patterns/store.ts';
 import { applyChanges, type Change, changeSchema, MAX_CHANGES } from './changes.ts';
 import { EXAMPLE, PATTERN_GUIDE } from './guide.ts';
-import { failed, json, NOT_FOUND, problem, safely, STRICT } from './results.ts';
+import { failed, json, NOT_FOUND, problem, STRICT } from './results.ts';
 import { changedParts, movedPlacements, summarize } from './summary.ts';
+import { defineTool, type Tool } from './tool.ts';
 
 /**
  * エージェントが書ける編み図の大きさ (バイト)。保存できる上限より小さくする。
@@ -77,10 +78,8 @@ const EDIT_INPUT = z.strictObject(
 const STATUS_INPUT = z.strictObject({ workId, status: z.literal('reviewing') }, STRICT);
 
 /** 見るだけのツール。`generate_rounds` は計算だけで、何も保存しない */
-export function registerPatternReaders(server: McpServer, patterns: Patterns): void {
-  const annotations = { readOnlyHint: true, openWorldHint: false };
-
-  server.registerTool(
+export const PATTERN_READERS: Tool[] = [
+  defineTool(
     'get_pattern',
     {
       title: '編み図',
@@ -88,37 +87,36 @@ export function registerPatternReaders(server: McpServer, patterns: Patterns): v
 calculated.parts の stitches は、1 段目から順の目数。size は 1 個分の mm で、作品全体の size は付属品を除く。
 大きい編み図では pattern の段を省くので、部品ごとに part を指定して読む。直すときは、latest を edit_pattern の base にする。`,
       inputSchema: GET_INPUT,
-      annotations,
+      annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    ({ workId, version, part }) =>
-      safely(async () => {
-        const found = await patterns.find(workId, version);
-        if (!found.ok) return NOT_FOUND;
-        const { status, latest, saved } = found.value;
-        if (latest === 0) return NO_PATTERN;
-        if (!saved) return problem(`版は 1〜${String(latest)} です。`);
-        const pattern = readSaved(saved.pattern);
-        const head = { status, latest, version: saved.version };
-        if (part === undefined) {
-          const large = saved.pattern.length > FULL_LENGTH;
-          return json({
-            ...head,
-            ...(large && { note: '大きいので段を省きました。part を指定すると読めます' }),
-            pattern: large ? withoutRounds(pattern) : pattern,
-            calculated: summarize(pattern),
-          });
-        }
-        const one = pattern.parts.find(({ id }) => id === part);
-        if (!one) {
-          const known = pattern.parts.map(({ id }) => id).join(' / ');
-          return problem(`その部品はありません。あるのは ${known} です。`);
-        }
-        const { parts } = summarize(pattern, new Set([one.id]));
-        return json({ ...head, part: one, calculated: parts.find(({ id }) => id === one.id) });
-      }),
-  );
+    async ({ workId, version, part }, { patterns }) => {
+      const found = await patterns.find(workId, version);
+      if (!found.ok) return NOT_FOUND;
+      const { status, latest, saved } = found.value;
+      if (latest === 0) return NO_PATTERN;
+      if (!saved) return problem(`版は 1〜${String(latest)} です。`);
+      const pattern = readSaved(saved.pattern);
+      const head = { status, latest, version: saved.version };
+      if (part === undefined) {
+        const large = saved.pattern.length > FULL_LENGTH;
+        return json({
+          ...head,
+          ...(large && { note: '大きいので段を省きました。part を指定すると読めます' }),
+          pattern: large ? withoutRounds(pattern) : pattern,
+          calculated: summarize(pattern),
+        });
+      }
+      const one = pattern.parts.find(({ id }) => id === part);
+      if (!one) {
+        const known = pattern.parts.map(({ id }) => id).join(' / ');
+        return problem(`その部品はありません。あるのは ${known} です。`);
+      }
+      const { parts } = summarize(pattern, new Set([one.id]));
+      return json({ ...head, part: one, calculated: parts.find(({ id }) => id === one.id) });
+    },
+  ),
 
-  server.registerTool(
+  defineTool(
     'generate_rounds',
     {
       title: '標準の段',
@@ -127,34 +125,32 @@ part (start・mode・stuffing・rounds) に id と name を足すと、edit_patt
 目数は整数なので、頼んだ寸法とちょうど同じにはならない。size (できる寸法) と difference (できる寸法 - 頼んだ寸法、mm) を必ず見て、大きく違うなら寸法を少し変えて作り直す。
 球は、最後に残った目を糸で絞って閉じる。綿で膨らむ分は計算に入っている。`,
       inputSchema: GENERATE_INPUT,
-      annotations,
+      annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    ({ height, stuffing, ...input }) =>
-      safely(() => {
-        // height がいる形で省かれていれば、generateRounds が直す欄を付けて断る
-        const made = generateRounds({
-          ...input,
-          ...(height !== undefined && { height }),
-          ...(stuffing && { stuffing }),
-        } as Parameters<typeof generateRounds>[0]);
-        if (!made.ok)
-          return Promise.resolve(failed({ error: 'invalid_input', issues: made.issues }));
-        const { part, size, difference } = made;
-        return Promise.resolve(
-          json({
-            part,
-            stitches: stitchCounts(part),
-            size: tenths(size),
-            difference: tenths(difference),
-          }),
-        );
-      }),
-  );
-}
+    ({ height, stuffing, ...input }) => {
+      // height がいる形で省かれていれば、generateRounds が直す欄を付けて断る
+      const made = generateRounds({
+        ...input,
+        ...(height !== undefined && { height }),
+        ...(stuffing && { stuffing }),
+      } as Parameters<typeof generateRounds>[0]);
+      if (!made.ok) return Promise.resolve(failed({ error: 'invalid_input', issues: made.issues }));
+      const { part, size, difference } = made;
+      return Promise.resolve(
+        json({
+          part,
+          stitches: stitchCounts(part),
+          size: tenths(size),
+          difference: tenths(difference),
+        }),
+      );
+    },
+  ),
+];
 
 /** `write` のトークンだけに見せるツール */
-export function registerPatternWriters(server: McpServer, patterns: Patterns): void {
-  server.registerTool(
+export const PATTERN_WRITERS: Tool[] = [
+  defineTool(
     'edit_pattern',
     {
       title: '編み図を書く',
@@ -170,10 +166,10 @@ ${PATTERN_GUIDE}`,
       inputSchema: EDIT_INPUT,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
-    (input) => safely(() => editPattern(patterns, input)),
-  );
+    (input, { patterns }) => editPattern(patterns, input),
+  ),
 
-  server.registerTool(
+  defineTool(
     'set_status',
     {
       title: '作品の状態',
@@ -187,20 +183,19 @@ ${PATTERN_GUIDE}`,
         openWorldHint: false,
       },
     },
-    ({ workId }) =>
-      safely(async () => {
-        const found = await patterns.find(workId);
-        if (!found.ok) return NOT_FOUND;
-        const { status, latest } = found.value;
-        // 初めての版を書く文の中で「確認中」になる (DB のトリガー)。版のない作品だけが「編み図案待ち」
-        if (latest === 0) return NO_PATTERN;
-        if (status === 'confirmed') {
-          return problem('確定した作品です。直すときは、edit_pattern で新しい版を書いてください。');
-        }
-        return json({ status });
-      }),
-  );
-}
+    async ({ workId }, { patterns }) => {
+      const found = await patterns.find(workId);
+      if (!found.ok) return NOT_FOUND;
+      const { status, latest } = found.value;
+      // 初めての版を書く文の中で「確認中」になる (DB のトリガー)。版のない作品だけが「編み図案待ち」
+      if (latest === 0) return NO_PATTERN;
+      if (status === 'confirmed') {
+        return problem('確定した作品です。直すときは、edit_pattern で新しい版を書いてください。');
+      }
+      return json({ status });
+    },
+  ),
+];
 
 async function editPattern(
   patterns: Patterns,
