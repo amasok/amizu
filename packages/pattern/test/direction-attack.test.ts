@@ -136,6 +136,45 @@ describe('面の途中に付ける', () => {
     }
     expect(wrong).toEqual([]);
   });
+
+  it('編み始めを付けた端は、相手の面より内へ沈み、浮かない', () => {
+    for (const round of [3, 8, 13, 16]) {
+      const [, piece] = build({
+        parts: [
+          partOf('body', ball),
+          partOf('cup', cup, { placements: [{ to: 'body', round, angle: 0, attach: 'start' }] }),
+        ],
+      }).pieces;
+      if (piece?.anchor == null) throw new Error('付いていない');
+      // 原点が編み始めの中心。軸は外を向く
+      const from = piece.position.map((value, i) => value - (piece.anchor?.[i] ?? 0));
+      expect(dot(from as unknown as Vec3, axisOf(piece))).toBeLessThan(0);
+    }
+  });
+
+  it('平らな部品の付く位置は、付ける端の幅で決まり、外の端の幅によらない', () => {
+    // 床の高さは組ごとにそろえるので、付ける点からの差で比べる
+    const tab = (rest: unknown[]) => {
+      const [, piece] = build({
+        parts: [
+          partOf('body', ball),
+          partOf('tab', [[sc(4)], ...rest], {
+            start: { type: 'chain', count: 4 },
+            mode: 'flat',
+            placements: [{ to: 'body', round: 8, angle: 90, attach: 'start' }],
+          }),
+        ],
+      }).pieces;
+      return piece?.position.map((value, i) => value - (piece.anchor?.[i] ?? NaN)) ?? [];
+    };
+    const inc = (n: number) => [{ repeat: n, ops: [{ st: 'inc' }] }];
+    const narrow = tab(Array.from({ length: 4 }, () => [sc(4)]));
+    const wide = tab([inc(4), inc(8), [sc(16)], [sc(16)]]);
+    expect(narrow).toHaveLength(3);
+    narrow.forEach((value, i) => {
+      expect(wide[i]).toBeCloseTo(value, 6);
+    });
+  });
 });
 
 describe('極端な値', () => {
