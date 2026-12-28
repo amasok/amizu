@@ -21,9 +21,9 @@ type Row = typeof works.$inferSelect;
 
 /** 作品を 1 つ書くときに使う行 */
 const ROWS = COUNTING + 1;
-/** 見本の写真。初めに足したもの */
+/** 見本の写真。初めに足したもの。索引 (photos_in_order) の 1 行だけを読む。`page` は、一覧に出す作品 */
 const COVER = sql<string | null>`(
-  SELECT p.id FROM photos p WHERE p.work_id = works.id AND p.discard_after IS NULL
+  SELECT p.id FROM photos p WHERE p.work_id = page.id AND p.discard_after IS NULL
   ORDER BY p.created_at, p.id LIMIT 1
 )`;
 
@@ -81,7 +81,8 @@ export function workStore(
   return {
     /** 新しい順。`offset` 番目から `limit` 個まで。渡さなければ全部 */
     async list({ status, name, offset, limit }: ListOptions = {}): Promise<WorkSummary[]> {
-      const rows = await db
+      // 先に作品を決めてから、その分だけ見本を探す
+      const page = db
         .select({
           id: works.id,
           name: works.name,
@@ -91,7 +92,6 @@ export function workStore(
           ownerId: works.ownerId,
           heightMm: works.heightMm,
           target: works.target,
-          cover: COVER,
           updatedAt: works.updatedAt,
         })
         .from(works)
@@ -105,7 +105,12 @@ export function workStore(
         .orderBy(desc(works.updatedAt), works.id)
         // -1 は、上限なし
         .limit(limit ?? -1)
-        .offset(offset ?? 0);
+        .offset(offset ?? 0)
+        .as('page');
+      const rows = await db
+        .select({ ...page._.selectedFields, cover: COVER })
+        .from(page)
+        .orderBy(desc(page.updatedAt), page.id);
       return rows.map(({ ownerId, target, ...row }) => ({
         ...row,
         targetHeightMm: target?.size.heightMm ?? null,

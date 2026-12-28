@@ -29,10 +29,10 @@ it('書く前に数えた行が、実際に書いた行と同じになる。読�
   expect(await rowsOf(() => a.send('PUT', `/${work.id}`, edit(work)))).toEqual(same(2));
   expect(await rowsOf(() => a.share(work))).toEqual(same(2));
 
-  // 写真を足すときは、R2 に書けずにやめる分も数えておく
+  // 写真を足すときは、書き終える 2 行 (行・見本の索引) と、R2 に書けずにやめる 2 行の、どちらでも同じ
   const id = crypto.randomUUID();
   const photo = `/${work.id}/photos/${id}`;
-  expect(await rowsOf(() => a.upload(work, { id }))).toEqual([6, 5]);
+  expect(await rowsOf(() => a.upload(work, { id }))).toEqual(same(6));
   const failing = new Server({ DB, PHOTOS: broken(env.PHOTOS, 'put') }).person('a@example.com');
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   expect(await rowsOf(() => failing.upload(work))).toEqual(same(6));

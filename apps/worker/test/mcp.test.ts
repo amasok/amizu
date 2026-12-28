@@ -222,7 +222,63 @@ describe('/mcp に入れる人', () => {
   });
 });
 
+describe('暗号化していない要求', () => {
+  const plain = ORIGIN.replace('https', 'http');
+  const send = () =>
+    server.fetch(
+      '/mcp',
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(LIST),
+      },
+      plain,
+    );
+
+  it.each(['production', 'development'] as const)(
+    '%s では、トークンを見る前に断る',
+    async (APP_ENV) => {
+      Object.assign(server.env, { APP_ENV });
+      const prepare = vi.spyOn(env.DB, 'prepare');
+      expect(await outcome(await send())).toEqual([403, 'forbidden']);
+      expect(prepare).not.toHaveBeenCalled();
+    },
+  );
+
+  it('手元では使える', async () => {
+    Object.assign(server.env, { APP_ENV: 'local' });
+    expect((await send()).status).not.toBe(403);
+  });
+});
+
 describe('/mcp の上限', () => {
+  it('一覧は、人ごとに別に数える。断るときは作品を読まない', async () => {
+    const keys: string[] = [];
+    Object.assign(server.env, {
+      MCP_LIST_LIMITER: {
+        limit: ({ key }: { key: string }) => {
+          keys.push(key);
+          return Promise.resolve({ success: keys.length <= 2 });
+        },
+      } satisfies RateLimit,
+    });
+    const work = await a.create();
+    const clients = [await connect(), await connect((await tokenOf(server, A)).secret)];
+    for (const client of clients) {
+      expect(await call(client, 'list_works')).toMatchObject({ works: [{ id: work.id }] });
+    }
+    for (const client of clients) {
+      expect(await call(client, 'list_works')).toMatchObject({
+        isError: true,
+        first: { text: expect.stringContaining('1 分ほど待って') as unknown },
+      });
+      // ほかのツールは止めない
+      expect(await call(client, 'get_work', { id: work.id })).toMatchObject({ id: work.id });
+    }
+    const owner = await env.DB.prepare('SELECT id FROM users').first<string>('id');
+    expect(new Set(keys)).toEqual(new Set([owner]));
+  });
+
   it('回数は、接続元ごとと、トークンごとに数える。トークンそのものは鍵にしない', async () => {
     const keys: string[] = [];
     const limiter = (success: boolean): RateLimit => ({

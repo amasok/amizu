@@ -7,7 +7,7 @@ import {
   type Work,
 } from '@amizu/contract';
 import type { Pattern } from '@amizu/pattern';
-import { and, count, desc, eq, exists, gt, isNull, sql } from 'drizzle-orm';
+import { and, count, desc, eq, exists, isNull, sql } from 'drizzle-orm';
 import { drizzle, type DrizzleD1Database } from 'drizzle-orm/d1';
 import { COUNTING, type TakeRows } from '../db/daily-usage.ts';
 import { patternStorage, patternVersions as versions, works } from '../db/schema.ts';
@@ -121,11 +121,12 @@ export function patternStore(
     if (current === null) return 'not_found';
     if (current !== base) return 'conflict';
     if (base >= VERSION_LIMITS.perWork) return 'too_many_versions';
-    const [recent] = await db
-      .select({ versions: count() })
+    // 番号は続いているので、上限の数だけ前の 1 行を見れば足りる
+    const [earlier] = await db
+      .select({ createdAt: versions.createdAt })
       .from(versions)
-      .where(and(eq(versions.workId, workId), gt(versions.createdAt, now() - HOUR)));
-    return !recent || recent.versions >= VERSION_LIMITS.perHour ? 'too_many_requests' : null;
+      .where(at(workId, base + 1 - VERSION_LIMITS.perHour));
+    return earlier && earlier.createdAt > now() - HOUR ? 'too_many_requests' : null;
   }
 
   /** 確定できない理由。できるなら null */

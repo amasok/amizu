@@ -37,6 +37,8 @@ export interface ToolContext extends Stores {
   scope: Scope;
   /** 写真の URL を作るための鍵と、このサーバーの origin */
   signing: { key: string | undefined; origin: string };
+  /** 一覧を読んでよいか。ほかのツールより多くの行を読むので、別に数える */
+  canList: () => Promise<boolean>;
   now: () => number;
 }
 
@@ -48,6 +50,7 @@ export function createServer({
   version,
   scope,
   signing,
+  canList,
   now,
 }: ToolContext): McpServer {
   const server = new McpServer(
@@ -69,12 +72,13 @@ export function createServer({
     'list_works',
     {
       title: '作品の一覧',
-      description: `見える作品を、新しく直した順に ${String(PAGE)} 個まで返す。続きがあれば nextOffset が入る。`,
+      description: `見える作品を、新しく直した順に ${String(PAGE)} 個まで返す。続きがあれば nextOffset が入る。1 分に 10 回まで。`,
       inputSchema: LIST_INPUT,
       annotations,
     },
     ({ offset, ...filter }) =>
       safely(async () => {
+        if (!(await canList())) return TOO_MANY_LISTS;
         const found = await works.list({ ...filter, offset, limit: PAGE + 1 });
         const nextOffset = found.length > PAGE ? offset + PAGE : null;
         return json({ works: found.slice(0, PAGE), nextOffset });
@@ -123,8 +127,40 @@ export function createServer({
   return server;
 }
 
+const TOO_MANY_LISTS = problem(
+  '続けて一覧を読みすぎています。1 分ほど待ってから、もう一度読んでください。',
+);
 const TOO_LARGE = problem('大きすぎて画像では返せません。get_work の url から読んでください。');
 
-// 起動するときに 1 回だけ動かす (わけは warmUp に書いた)。登録するだけなら、作品や鍵は使わない
-createServer({ scope: 'write' } as ToolContext);
+/**
+ * 初期化・ツールの一覧・呼び出しを 1 回ずつ SDK に通して、コードを読み込ませておく (わけは warmUp に書いた)。
+ * 起動の間は乱数を使えないので、HTTP を受ける層は通さない。作品の ID を間違えて呼ぶので、作品や鍵は使わない
+ */
+async function warmUpServer(): Promise<void> {
+  const server = createServer({ scope: 'write', version: '' } as ToolContext);
+  let answered = () => {};
+  const transport: Parameters<typeof server.connect>[0] = {
+    start: () => Promise.resolve(),
+    close: () => Promise.resolve(),
+    send: () => {
+      answered();
+      return Promise.resolve();
+    },
+  };
+  await server.connect(transport);
+  const clientInfo = { name: 'warm-up', version: '' };
+  const requests = [
+    ['initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo }],
+    ['tools/list', {}],
+    ['tools/call', { name: 'get_work', arguments: { id: '' } }],
+  ] as const;
+  for (const [id, [method, params]] of requests.entries()) {
+    const answer = new Promise<void>((resolve) => (answered = resolve));
+    transport.onmessage?.({ jsonrpc: '2.0', id, method, params });
+    await answer;
+  }
+}
+
+// 起動するときに 1 回だけ動かす
 warmUp();
+await warmUpServer();

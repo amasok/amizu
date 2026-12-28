@@ -3,14 +3,14 @@ import { type Context, Hono } from 'hono';
 import { defineMiddleware } from 'hono/handler';
 import { z } from 'zod';
 import { failure, read } from '../app/failure.ts';
-import { isOwnOrigin, limitJson, limitRate } from '../app/guards.ts';
+import { isOwnOrigin, limitJson, limitRate, secureOrigin } from '../app/guards.ts';
 import { storesFor } from '../app/signed-in.ts';
 import { findTokenOwner, type TokenOwner } from '../tokens/store.ts';
 import { createServer } from './tools.ts';
 
 interface McpEnv {
   Bindings: Env;
-  Variables: { owner: TokenOwner };
+  Variables: { owner: TokenOwner; origin: string };
 }
 
 /** `/mcp`。Bearer のトークンだけで守り、Cookie は見ない。要求ごとに完結し、状態を持たない */
@@ -18,6 +18,7 @@ export function mcpRoutes(now: () => number) {
   const app = new Hono<McpEnv>();
 
   app.use(
+    onlySecure,
     ownOrigin,
     limitRate(({ MCP_CLIENT_LIMITER }) => MCP_CLIENT_LIMITER),
   );
@@ -45,7 +46,10 @@ export function mcpRoutes(now: () => number) {
       ...storesFor(c.env, c.var.owner, now),
       version: APP_VERSION,
       scope: c.var.owner.scope,
-      signing: { key: PHOTO_URL_KEY, origin: new URL(c.req.url).origin },
+      signing: { key: PHOTO_URL_KEY, origin: c.var.origin },
+      // トークンを増やしても回数が増えないように、人ごとに数える
+      canList: async () =>
+        (await c.env.MCP_LIST_LIMITER.limit({ key: c.var.owner.userId })).success,
       now,
     };
     // 知らせを待ち続けるつなぎ方は、使わないので受け付けない
@@ -58,6 +62,14 @@ export function mcpRoutes(now: () => number) {
 
   return app;
 }
+
+/** 暗号化していない要求は、トークンを見る前に断る。写真の URL も、ここを通った origin だけで作る */
+const onlySecure = defineMiddleware<McpEnv>(async (c, next) => {
+  const origin = secureOrigin(new URL(c.req.url), c.env.APP_ENV);
+  if (origin === null) return failure(c, 403, 'forbidden');
+  c.set('origin', origin);
+  return next();
+});
 
 /** エージェントは Origin を付けない。付いていれば、自分の画面からの要求だけを通す */
 const ownOrigin = defineMiddleware<McpEnv>(async (c, next) => {
