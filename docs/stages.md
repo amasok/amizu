@@ -19,8 +19,8 @@
 
 ## 段階 3: MCP の書き込み
 
-- [ ] 3-1 `get_pattern`・`edit_pattern`・`set_status`、`write` のトークン
-- [ ] 3-2 `generate_rounds` と寸法の計算
+- [x] 3-1 `get_pattern`・`edit_pattern`・`set_status`、`write` のトークン
+- [x] 3-2 `generate_rounds` と寸法の計算
 
 ## 段階 4: 3D
 

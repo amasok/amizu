@@ -1,7 +1,8 @@
-import { type CreatedToken, TOKEN } from '@amizu/contract';
+import { type CreatedToken, type Scope, TOKEN } from '@amizu/contract';
 import { type SubmitEvent, useState } from 'react';
 import { ApiError, createToken, messageOf } from './api.ts';
 import { Icon } from './icons.tsx';
+import { SCOPES } from './labels.ts';
 import { Alert, Header } from './parts.tsx';
 import { goBack } from './path.ts';
 import { useSignIn } from './sign-in-gate.tsx';
@@ -13,14 +14,24 @@ export function ConnectAgent() {
   return created ? <Connection secret={created.secret} /> : <NewToken onCreated={setCreated} />;
 }
 
+const CHOICES: { value: Scope; label: string; note: string }[] = [
+  { value: 'read', label: SCOPES.read, note: '作品と写真と編み図を読めます' },
+  {
+    value: 'write',
+    label: SCOPES.write,
+    note: '編み図の新しい版も書けます。確定と、作品や写真の変更はできません',
+  },
+];
+
 function NewToken({ onCreated }: { onCreated: (token: CreatedToken) => void }) {
   const { loginAgain } = useSignIn();
   const [name, setName] = useState('');
+  const [scope, setScope] = useState<Scope>('read');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
 
   const create = async () => {
-    const fields = { name, scope: 'read' } as const;
+    const fields = { name, scope };
     try {
       return await createToken(fields);
     } catch (error) {
@@ -69,23 +80,26 @@ function NewToken({ onCreated }: { onCreated: (token: CreatedToken) => void }) {
           </label>
           <fieldset className="scopes">
             <legend>できること</legend>
-            <label>
-              <input type="radio" name="scope" defaultChecked />
-              <span>
-                <strong>見るだけ</strong>
-                <small>作品と写真を読めます</small>
-              </span>
-            </label>
-            <label>
-              <input type="radio" name="scope" disabled />
-              <span>
-                <strong>見る、編み図を書く</strong>
-                <small>まだ選べません。編み図の機能ができたら使えるようになります</small>
-              </span>
-            </label>
+            {CHOICES.map(({ value, label, note }) => (
+              <label key={value}>
+                <input
+                  type="radio"
+                  name="scope"
+                  checked={scope === value}
+                  onChange={() => {
+                    setScope(value);
+                  }}
+                />
+                <span>
+                  <strong>{label}</strong>
+                  <small>{note}</small>
+                </span>
+              </label>
+            ))}
           </fieldset>
           <p className="note">
-            あなたに見えている作品がすべて対象です。{TOKEN.days} 日で使えなくなります。
+            あなたに見えている作品がすべて対象です。編み図を書くと、版の履歴にこの名前が残り、「全員」の作品ではほかの人にも見えます。
+            {TOKEN.days} 日で使えなくなります。
           </p>
         </main>
         <footer>

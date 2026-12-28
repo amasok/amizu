@@ -11,6 +11,10 @@ export const tallyOps = (ops: readonly Op[]): Tally => {
   return { uses: sum(tallies.map((t) => t.uses)), makes: sum(tallies.map((t) => t.makes)) };
 };
 
+/** 段ごとの、できる目。展開しないので、大きい部品でも速い */
+export const stitchCounts = ({ rounds }: Pick<Part, 'rounds'>): number[] =>
+  rounds.map(({ ops }) => tallyOps(ops).makes);
+
 const tallyOp = (op: Op): Tally => {
   if ('repeat' in op) {
     const once = tallyOps(op.ops);

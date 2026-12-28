@@ -6,6 +6,7 @@ import {
   momentText,
   rangesText,
   stripOf,
+  writerText,
   yarnUseText,
 } from '../src/pattern-text.ts';
 
@@ -13,6 +14,12 @@ const at = (month: number, day: number, hour: number, minute: number, year = 202
   new Date(year, month - 1, day, hour, minute).getTime();
 
 describe('編み図の文', () => {
+  it('エージェントの名前は、利用者が付けた文字と分かるように書く', () => {
+    expect(writerText({ by: 'person', agentName: null })).toBe('人');
+    expect(writerText({ by: 'agent', agentName: null })).toBe('エージェント');
+    expect(writerText({ by: 'agent', agentName: '人' })).toBe('エージェント「人」');
+  });
+
   it.each([
     [at(12, 28, 0, 5), '今日 0:05'],
     [at(12, 27, 21, 14), 'きのう 21:14'],

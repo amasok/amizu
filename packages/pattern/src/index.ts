@@ -1,3 +1,4 @@
+export { stitchCounts } from './count.ts';
 export * from './describe.ts';
 export * from './expand.ts';
 export * from './generate/rounds.ts';
@@ -8,6 +9,7 @@ export * from './parse.ts';
 export { describePlacements } from './placements.ts';
 export {
   type Accessory,
+  idSchema,
   JOINABLE,
   type Op,
   type Part,

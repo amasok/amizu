@@ -69,7 +69,7 @@ export type PartGroup = {
 };
 
 export type Assembly = {
-  /** `surface` のときは、目が多すぎるので `stitches` がどれも null。輪郭の面だけを描く */
+  /** `surface` のときは、目が多すぎるか省いたので `stitches` がどれも null。輪郭の面だけを描く */
   detail: 'stitches' | 'surface';
   /** 部品ごとの形。`pattern.parts` と同じ順。同じ部品は、個数が多くても形を分け合う */
   shapes: PartShape[];
@@ -371,9 +371,13 @@ const volumeOf = ({ width, height, depth }: Size) => width * height * depth;
 /**
  * 部品と付属品を組み立てる。土台は、どこにも付けない部品で、編み始めを下にして立てる。
  * 付ける部品は、編み終わりの端を相手の面に付け、編み始めを外へ向ける。
- * 座標は mm。x が見る人から見て右、y が上、z が手前で、床の高さが 0
+ * 座標は mm。x が見る人から見て右、y が上、z が手前で、床の高さが 0。
+ * `stitches: false` なら、目の数によらず輪郭だけを計算する。寸法は、どちらでも同じ
  */
-export const assemblePattern = (pattern: Pattern): Assembly => {
+export const assemblePattern = (
+  pattern: Pattern,
+  { stitches = true }: { stitches?: boolean } = {},
+): Assembly => {
   const { parts, accessories } = pattern;
   const partLinks = linksTo(parts);
 
@@ -390,7 +394,7 @@ export const assemblePattern = (pattern: Pattern): Assembly => {
     totalPieces += pieces;
     for (const { ops } of rounds) totalStitches += pieces * roundSize(ops, pattern.gauge).count;
   }
-  const detail = totalStitches <= SHAPE_LIMITS.stitches ? 'stitches' : 'surface';
+  const detail = stitches && totalStitches <= SHAPE_LIMITS.stitches ? 'stitches' : 'surface';
   const shapes = parts.flatMap(
     ({ id }) => shapePart(pattern, id, { stitches: detail === 'stitches' }) ?? [],
   );

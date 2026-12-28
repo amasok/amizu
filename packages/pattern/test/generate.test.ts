@@ -41,6 +41,8 @@ describe('標準の段', () => {
   it.each<ShapeRequest>([
     ...[30, 40, 57, 80, 100, 150, 300].map((diameter) => ({ shape: 'sphere' as const, diameter })),
     { shape: 'ellipsoid', diameter: 40, height: 70 },
+    { shape: 'sphere', diameter: 600 },
+    { shape: 'cylinder', diameter: 100, height: 900 },
     { shape: 'cylinder', diameter: 13, height: 40 },
     { shape: 'cylinder', diameter: 50, height: 60 },
     { shape: 'cone', diameter: 40, height: 60 },

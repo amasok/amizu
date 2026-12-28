@@ -1,12 +1,13 @@
 import {
   type SaveVersion,
   saveVersionSchema,
+  type Status,
   type Version,
   VERSION_LIMITS,
   type Work,
 } from '@amizu/contract';
-import { parsePattern, type PatternIssue } from '@amizu/pattern';
-import { and, count, desc, eq, exists, isNull, sql } from 'drizzle-orm';
+import type { Pattern } from '@amizu/pattern';
+import { and, count, desc, eq, exists, gt, isNull, sql } from 'drizzle-orm';
 import { drizzle, type DrizzleD1Database } from 'drizzle-orm/d1';
 import { COUNTING, type TakeRows } from '../db/daily-usage.ts';
 import { patternStorage, patternVersions as versions, works } from '../db/schema.ts';
@@ -15,6 +16,7 @@ import { visibleTo } from '../works/visible.ts';
 
 /** D1 (SQLite) が場所を取る単位。小さい版でも、おおよそこの単位で場所を使う */
 const PAGE = 4096;
+const HOUR = 60 * 60 * 1000;
 
 /** D1 に書く行の数。apps/worker/test/daily-limit.test.ts で測る */
 const ROWS = {
@@ -28,15 +30,18 @@ const FIELDS = {
   number: versions.number,
   reason: versions.reason,
   tokenId: versions.tokenId,
+  tokenName: versions.tokenName,
   createdAt: versions.createdAt,
   confirmedAt: versions.confirmedAt,
 };
 const toVersion = ({
   tokenId,
+  tokenName,
   ...row
 }: Pick<typeof versions.$inferSelect, keyof typeof FIELDS>): Version => ({
   ...row,
   by: tokenId === null ? 'person' : 'agent',
+  agentName: tokenName,
 });
 const at = (workId: string, number: number) =>
   and(eq(versions.workId, workId), eq(versions.number, number));
@@ -74,12 +79,20 @@ export interface Author {
   userId: string;
   /** エージェントが使っているトークンの ID。ログインした人なら null */
   tokenId: string | null;
+  /** そのトークンの名前。版に写して、トークンを消した後も残す */
+  tokenName: string | null;
 }
 
-export type SaveResult =
-  | Result<Version>
-  | { ok: false; reason: 'invalid_request' }
-  | { ok: false; reason: 'invalid_pattern'; issues: PatternIssue[]; truncated: boolean };
+export type SaveResult = Result<Version> | { ok: false; reason: 'invalid_request' };
+
+/** 作品と、選んだ版 */
+export interface Found {
+  status: Status;
+  /** いまの版の番号。版がなければ 0 */
+  latest: number;
+  /** `pattern` は、保存した JSON の文字列のまま。`parsePattern` を通ったものだけが入っている */
+  saved: { version: Version; pattern: string } | null;
+}
 
 /** `author` から見た編み図の版。見える作品なら、だれが作ったものでも書ける */
 export function patternStore(
@@ -102,12 +115,17 @@ export function patternStore(
     return work?.number ?? null;
   }
 
-  /** 足せない理由。足せるなら null */
+  /** 足せない理由。足せるなら null。版は続けてしか足せないので、足す文の中では数を確かめ直さない */
   async function refusalToSave(workId: string, base: number): Promise<Refusal | null> {
     const current = await currentNumber(workId);
     if (current === null) return 'not_found';
     if (current !== base) return 'conflict';
-    return base >= VERSION_LIMITS.perWork ? 'too_many_versions' : null;
+    if (base >= VERSION_LIMITS.perWork) return 'too_many_versions';
+    const [recent] = await db
+      .select({ versions: count() })
+      .from(versions)
+      .where(and(eq(versions.workId, workId), gt(versions.createdAt, now() - HOUR)));
+    return !recent || recent.versions >= VERSION_LIMITS.perHour ? 'too_many_requests' : null;
   }
 
   /** 確定できない理由。できるなら null */
@@ -117,7 +135,28 @@ export function patternStore(
     return number < current ? 'newer_version' : null;
   }
 
+  /** 見える作品と、その `number` の版。省けば、いちばん新しい版 */
+  async function find(workId: string, number?: number): Promise<Result<Found>> {
+    const latest = latestNumber(workId);
+    const [row] = await db
+      .select({
+        status: works.status,
+        latest: sql<number>`${latest}`,
+        version: FIELDS,
+        pattern: versions.pattern,
+      })
+      .from(works)
+      .leftJoin(versions, and(eq(versions.workId, works.id), eq(versions.number, number ?? latest)))
+      .where(and(eq(works.id, workId), visible));
+    if (!row) return refuse('not_found');
+    const { status, version, pattern } = row;
+    const saved = version && pattern !== null ? { version: toVersion(version), pattern } : null;
+    return done({ status, latest: row.latest, saved });
+  }
+
   return {
+    find,
+
     /** 新しい順 */
     async list(workId: string): Promise<Result<Version[]>> {
       if ((await currentNumber(workId)) === null) return refuse('not_found');
@@ -134,31 +173,27 @@ export function patternStore(
       workId: string,
       number: number,
     ): Promise<Result<{ version: Version; pattern: string }>> {
-      const [row] = await db
-        .select({ ...FIELDS, pattern: versions.pattern })
-        .from(versions)
-        .innerJoin(works, eq(works.id, versions.workId))
-        .where(and(at(workId, number), visible));
-      if (!row) return refuse('not_found');
-      const { pattern, ...version } = row;
-      return done({ version: toVersion(version), pattern });
+      const found = await find(workId, number);
+      return found.ok && found.value.saved ? done(found.value.saved) : refuse('not_found');
     },
 
     /**
-     * 編み図を確かめて、`base` の次の版として足す。作品は「確認中」になる (DB のトリガー)。
+     * 確かめた編み図を、`base` の次の版として足す。作品は「確認中」になる (DB のトリガー)。
      * 元の版と合計の上限は、足す文の中でも確かめるので、同時に来ても片方だけが通る
      */
-    async save(workId: string, input: SaveVersion): Promise<SaveResult> {
+    async save(
+      workId: string,
+      { pattern: checked, ...input }: SaveVersion & { pattern: Pattern },
+    ): Promise<SaveResult> {
       const parsed = saveVersionSchema.safeParse(input);
       if (!parsed.success) return { ok: false, reason: 'invalid_request' };
       const { base, reason } = parsed.data;
       const refusal = await refusalToSave(workId, base);
       if (refusal) return refuse(refusal);
-      const checked = parsePattern(parsed.data.pattern);
-      if (!checked.ok) return { ...checked, reason: 'invalid_pattern' };
 
-      const pattern = JSON.stringify(checked.pattern);
-      const size = new TextEncoder().encode(reason + pattern).byteLength;
+      const { userId, tokenId, tokenName } = author;
+      const pattern = JSON.stringify(checked);
+      const size = new TextEncoder().encode(reason + (tokenName ?? '') + pattern).byteLength;
       const bytes = Math.ceil(size / PAGE) * PAGE;
       const [storage] = await db.select({ bytes: patternStorage.bytes }).from(patternStorage);
       if (!storage || !(storage.bytes + bytes <= limit)) return refuse('pattern_storage_full');
@@ -167,8 +202,8 @@ export function patternStore(
       const createdAt = now();
       const written = await db.all(sql`
         INSERT INTO pattern_versions
-          (work_id, number, reason, author_id, token_id, created_at, bytes, pattern)
-        SELECT ${works.id}, ${number}, ${reason}, ${author.userId}, ${author.tokenId},
+          (work_id, number, reason, author_id, token_id, token_name, created_at, bytes, pattern)
+        SELECT ${works.id}, ${number}, ${reason}, ${userId}, ${tokenId}, ${tokenName},
           ${createdAt}, ${bytes}, ${pattern}
         FROM ${works}
         WHERE ${works.id} = ${workId} AND ${visible} AND ${latestNumber(workId)} = ${base}
@@ -178,8 +213,7 @@ export function patternStore(
       if (written.length === 0) {
         return refuse((await refusalToSave(workId, base)) ?? 'pattern_storage_full');
       }
-      const { tokenId } = author;
-      return done(toVersion({ number, reason, tokenId, createdAt, confirmedAt: null }));
+      return done(toVersion({ number, reason, tokenId, tokenName, createdAt, confirmedAt: null }));
     },
 
     /** いちばん新しい版を確定する。人だけができる。もう確定した版なら、そのまま返す */

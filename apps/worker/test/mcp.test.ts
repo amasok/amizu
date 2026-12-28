@@ -1,11 +1,9 @@
 // 本物の MCP のクライアントで、初期化からツールの呼び出しまで通す
 import type { Work } from '@amizu/contract';
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { IMAGE_BYTES } from '../src/mcp/tools.ts';
-import { createToken } from '../src/tokens/store.ts';
-import { addUser } from '../src/auth/users.ts';
+import { call, connect as connectTo, MISSING, tokenOf } from './support/mcp.ts';
 import { jpeg, ORIGIN, outcome, type Person, Server, SESSION } from './support/server.ts';
 
 const A = 'a@example.com';
@@ -22,41 +20,10 @@ beforeEach(async () => {
   server = new Server({ PHOTO_URL_KEY });
   a = server.person(A);
   b = server.person(B);
-  secret = await tokenOf(A);
+  ({ secret } = await tokenOf(server, A));
 });
 
-async function tokenOf(email: string): Promise<string> {
-  const userId = await addUser(env.DB, email, server.time);
-  const fields = { name: 'ためし用', scope: 'read' } as const;
-  return (await createToken(env.DB, userId, fields, server.time))?.secret ?? '';
-}
-
-/** @param mode `auto` は 2026-07-28 の、`legacy` はそれより前のつなぎ方 */
-async function connect(token = secret, mode: 'auto' | 'legacy' = 'auto') {
-  const client = new Client({ name: 'test', version: '1' }, { versionNegotiation: { mode } });
-  const transport = new StreamableHTTPClientTransport(new URL(`${ORIGIN}/mcp`), {
-    fetch: (input, init) => {
-      const { pathname } = new URL(input instanceof Request ? input.url : input);
-      return server.fetch(pathname, init);
-    },
-    requestInit: { headers: { Authorization: `Bearer ${token}` } },
-  });
-  await client.connect(transport);
-  return client;
-}
-type Connected = Awaited<ReturnType<typeof connect>>;
-
-/** ツールの結果。1 つ目の中身と、失敗したか */
-async function call(client: Connected, name: string, args: Record<string, unknown> = {}) {
-  const { content, isError = false } = await client.callTool({ name, arguments: args });
-  const [first] = content;
-  if (first?.type === 'text' && !isError) return JSON.parse(first.text) as unknown;
-  return { isError, first };
-}
-const MISSING = {
-  isError: true,
-  first: { type: 'text', text: '見つかりません。ID を確かめてください。' },
-};
+const connect = (token = secret, mode?: 'auto' | 'legacy') => connectTo(server, token, mode);
 
 /** SDK を通さずに送る */
 const post = (body: unknown, headers: Record<string, string> = {}, method = 'POST') =>
@@ -79,7 +46,13 @@ describe('ツール', () => {
     const client = await connect(secret, mode);
     expect(client.getServerVersion()?.name).toBe('amizu');
     const { tools } = await client.listTools();
-    expect(tools.map(({ name }) => name)).toEqual(['list_works', 'get_work', 'get_photo']);
+    expect(tools.map(({ name }) => name)).toEqual([
+      'list_works',
+      'get_work',
+      'get_photo',
+      'get_pattern',
+      'generate_rounds',
+    ]);
     expect(tools.every(({ annotations }) => annotations?.readOnlyHint)).toBe(true);
 
     expect(await call(client, 'list_works')).toMatchObject({

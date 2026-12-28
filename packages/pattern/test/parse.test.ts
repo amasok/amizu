@@ -35,6 +35,21 @@ const accessory = (fields: object) => ({
 const withOp = (op: unknown) => single({ rounds: [ring(6), [op]] });
 
 describe('通る編み図', () => {
+  it('大きさの上限を、もっと小さくできる。日本語と絵文字は UTF-8 で数える', () => {
+    const [yarn] = motif.yarns;
+    const input = { ...motif, yarns: [{ ...yarn, name: '生成り🧶é' }] };
+    const read = parsePattern(input);
+    const bytes = encodeURIComponent(JSON.stringify(read.ok && read.pattern)).replace(
+      /%../g,
+      '-',
+    ).length;
+    expect(parsePattern(input, { bytes }).ok).toBe(true);
+    expect(parsePattern(input, { bytes: bytes - 1 })).toMatchObject({
+      ok: false,
+      issues: [{ code: 'too_large', expected: bytes - 1, actual: bytes }],
+    });
+  });
+
   it('省いた欄を埋め、もう一度通しても同じになる', () => {
     const first = parsePattern(bear);
     if (!first.ok) throw new Error('通るはず');

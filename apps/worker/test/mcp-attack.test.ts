@@ -426,7 +426,7 @@ describe('/mcp の入口', () => {
     expect(error ?? result?.isError).toBeTruthy();
     expect(JSON.stringify({ result, error })).not.toContain('native code');
     // 次の要求には響かない
-    expect((await reply(await post())).result?.tools).toHaveLength(3);
+    expect((await reply(await post())).result?.tools).toHaveLength(5);
   });
 
   it('壊れた JSON-RPC・深い入れ子・おかしな欄は、失敗で返し、トークンも入力も出さない', async () => {

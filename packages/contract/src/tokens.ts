@@ -9,15 +9,14 @@ export const TOKEN = {
   name: 60,
 } as const;
 
-/** `write` は、編み図を書くツールができてから使う */
+/** `read` は見るだけ。`write` は、編み図の版も書ける */
 export const scopeSchema = z.enum(['read', 'write']);
 export type Scope = z.infer<typeof scopeSchema>;
 
 export const createTokenSchema = z.strictObject({
   /** どのエージェントに渡したかを、一覧で見分けるための名前 */
   name: line(TOKEN.name).regex(VISIBLE),
-  /** 書くツールができるまで、`write` は作らせない。いま作ると、後から知らないうちに書けるようになるため */
-  scope: z.literal('read'),
+  scope: scopeSchema,
 });
 export type CreateToken = z.output<typeof createTokenSchema>;
 
