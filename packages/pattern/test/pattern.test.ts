@@ -410,6 +410,19 @@ describe('表に出す形', () => {
       '頭の 2 段目、左 40 度（綿を詰める前）',
       '胴の 9 段目、正面',
     ]);
+    expect(
+      describePlacements(pattern, [
+        at(-22, { attach: 'start' }),
+        at(22, { attach: 'start' }),
+        at(0, { attach: 'finish' }),
+        at(180),
+        at(0, { attach: 'start', note: '口は上' }),
+      ]),
+    ).toEqual([
+      '頭の 9 段目、左右 22 度（編み始めの側を付ける）',
+      '頭の 9 段目、正面・背面',
+      '頭の 9 段目、正面（編み始めの側を付ける。口は上）',
+    ]);
     expect(describePlacements(pattern, [])).toEqual([]);
   });
 });

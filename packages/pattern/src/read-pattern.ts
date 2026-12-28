@@ -7,6 +7,7 @@ import {
   flatOpSchema,
   partShell,
   patternShell,
+  partPlacementSchema,
   type PatternData,
   placementSchema,
   repeatShell,
@@ -71,19 +72,20 @@ export const readPattern = (collector: Collector, root: unknown): PatternData | 
     return null;
   };
 
-  const placement = (value: unknown, path: Path) => check(placementSchema, value, path);
-  const placementsOf = (value: unknown, path: Path) =>
-    each(listIn(value, 'placements', LIMITS.placements), [...path, 'placements'], placement);
+  const placementsOf = <T>(schema: z.ZodType<T>, value: unknown, path: Path) =>
+    each(listIn(value, 'placements', LIMITS.placements), [...path, 'placements'], (placement, at) =>
+      check(schema, placement, at),
+    );
 
   const part = (value: unknown, path: Path) => {
     const shell = check(partShell, value, path);
     const rounds = each(listIn(value, 'rounds', LIMITS.rounds), [...path, 'rounds'], round);
-    const placements = placementsOf(value, path);
+    const placements = placementsOf(partPlacementSchema, value, path);
     return shell && rounds && placements && { ...shell, rounds, placements };
   };
   const accessory = (value: unknown, path: Path) => {
     const shell = check(accessoryShell, value, path);
-    const placements = placementsOf(value, path);
+    const placements = placementsOf(placementSchema, value, path);
     return shell && placements && { ...shell, placements };
   };
 

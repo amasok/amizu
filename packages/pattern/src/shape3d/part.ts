@@ -37,7 +37,7 @@ type Common = {
   stitchCount: number;
   /** 編み地の厚み。形の面は、編み地の外側 */
   thickness: number;
-  /** 編み始めを下にして立てたときの寸法 (mm) */
+  /** 編み進む向きを縦にして立てたときの寸法 (mm) */
   size: Size;
   stitches: StitchSet | null;
 };

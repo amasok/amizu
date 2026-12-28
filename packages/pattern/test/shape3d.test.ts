@@ -543,6 +543,170 @@ describe('置き方の決まり', () => {
   });
 });
 
+describe('上下の向きと、付ける端', () => {
+  /** 上が開いたカップ。編み始めが底で、編み終わりが口 */
+  const cup = [
+    [sc(6)],
+    [{ repeat: 6, ops: [{ st: 'inc' }] }],
+    [{ repeat: 6, ops: [sc(1), { st: 'inc' }] }],
+    ...Array.from({ length: 4 }, () => [sc(18)]),
+  ];
+  const ENDS = ['start', 'finish'] as const;
+  type EndName = (typeof ENDS)[number];
+  /** 部品の両端の中心の、作品全体での場所 */
+  const endsOf = (assembly: Assembly, part: string) => {
+    const piece = only(piecesOf(assembly, part));
+    const shape = assembly.shapes[piece.shape];
+    const [first, last] =
+      shape?.form === 'tube'
+        ? [shape.rings[0]?.y ?? 0, shape.rings.at(-1)?.y ?? 0]
+        : [shape?.rows[0]?.y ?? 0, shape?.rows.at(-1)?.y ?? 0];
+    const at = (y: number) => {
+      const moved = rotate(piece.quaternion, [0, y, 0]);
+      return piece.position.map((value, i) => value + (moved[i] ?? 0)) as unknown as Vec3;
+    };
+    return { start: at(first), finish: at(last), anchor: piece.anchor ?? ([0, 0, 0] as const) };
+  };
+  const distance = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+  it('編み始めを上にした土台は、寸法を変えずに上下を返す。正面と左右はそのまま', () => {
+    const eyes = eyesAt('body', 3, 0, 90, 180, -90);
+    const [plain, turned] = [
+      build([partOf('body', cup)], eyes),
+      build([partOf('body', cup, { top: 'start' })], eyes),
+    ];
+    expect(axisOf(only(turned.pieces))[1]).toBeCloseTo(-1);
+    expect(turned.bounds.min[1]).toBeCloseTo(0);
+    for (const key of ['width', 'height', 'depth'] as const) {
+      expect(turned.size[key]).toBeCloseTo(plain.size[key], 6);
+    }
+    expect(plain.accessories).toHaveLength(4);
+    turned.accessories.forEach(({ position }, i) => {
+      const [x, y, z] = plain.accessories[i]?.position ?? [NaN, NaN, NaN];
+      expect(position[0]).toBeCloseTo(x, 6);
+      expect(position[1]).toBeCloseTo(plain.size.height - y, 6);
+      expect(position[2]).toBeCloseTo(z, 6);
+    });
+  });
+
+  it('平らな円も、編み始めを上にすると書けば立てる。省けば表を正面に向けたまま', () => {
+    const disc = cup.slice(0, 3);
+    const axisAt = (more: Partial<PartInput>) =>
+      axisOf(only(build([partOf('disc', disc, { stuffing: 'none', ...more })]).pieces));
+    expect(axisAt({})[2]).toBeCloseTo(-1);
+    expect(axisAt({ top: 'finish' })[2]).toBeCloseTo(-1);
+    expect(axisAt({ top: 'start' })[1]).toBeCloseTo(-1);
+  });
+
+  it('既定の端を書いても、省いたときと同じ', () => {
+    const written = {
+      ...bear,
+      parts: bear.parts.map((part) => ({
+        ...part,
+        top: 'finish' as const,
+        placements: part.placements?.map((at) => ({ ...at, attach: 'finish' as const })) ?? [],
+      })),
+    };
+    expect(assemblePattern(parsed(written))).toEqual(assemblePattern(parsed(bear)));
+  });
+
+  const cases = ENDS.flatMap((top) =>
+    ENDS.flatMap((attach) => [1, 6, 8, 11, 16].map((round) => ({ top, attach, round }))),
+  );
+  it.each(cases)(
+    '上が $top の土台の $round 段目に $attach の端を付けると、もう一方が外を向く。右は右',
+    ({ top, attach, round }) => {
+      // 端の段では軸をそろえ、途中の段では面に付く
+      const angles = round === 1 || round === 16 ? [0] : [40, -40];
+      const assembly = build(
+        [
+          partOf('body', ball, { top }),
+          partOf('cup', cup, {
+            placements: angles.map((angle) => ({ to: 'body', round, angle, attach })),
+          }),
+        ],
+        [
+          { ...eyesAt('cup', 6, 90)[0], id: 'right' } as never,
+          { ...eyesAt('cup', 6, -90)[0], id: 'left' } as never,
+        ],
+      );
+      expect(assembly.bounds.min[1]).toBeCloseTo(0);
+      const center = only(assembly.groups).bounds;
+      expect(center.min[0]).toBeCloseTo(-center.max[0], 4);
+      const body = endsOf(assembly, 'body');
+      const middle = (body.start[1] + body.finish[1]) / 2;
+      piecesOf(assembly, 'cup').forEach((piece, i) => {
+        const { start, finish, anchor } = endsOf({ ...assembly, pieces: [piece] }, 'cup');
+        const [near, far] = attach === 'start' ? [start, finish] : [finish, start];
+        expect(distance(near, anchor)).toBeLessThan(12);
+        expect(distance(far, anchor)).toBeGreaterThan(distance(near, anchor) + 8);
+        // 外の端は、土台の中心からも遠い
+        const from: Vec3 = [0, middle, 0];
+        expect(distance(far, from)).toBeGreaterThan(distance(near, from) + 10);
+        if (angles.length === 2) expect(Math.sign(piece.position[0])).toBe(i === 0 ? 1 : -1);
+        // round は編み始めから数える
+        if (round !== 8) {
+          const isUpper = round < 8 === (top === 'start');
+          expect(anchor[1] > middle).toBe(isUpper);
+        }
+        const xOf = (id: string) => accessoriesOf(assembly, id)[i]?.position[0] ?? NaN;
+        expect(xOf('right')).toBeGreaterThan(xOf('left') + 3);
+      });
+    },
+  );
+
+  it.each(ENDS)('面の途中に付けた %s の端は、傾けると外の端が上がる', (attach: EndName) => {
+    const rise = (tilt: number) => {
+      const { start, finish } = endsOf(
+        build([
+          partOf('body', ball, { top: 'start' }),
+          partOf('cup', cup, { placements: [{ to: 'body', round: 8, angle: 90, tilt, attach }] }),
+        ]),
+        'cup',
+      );
+      return attach === 'start' ? finish[1] - start[1] : start[1] - finish[1];
+    };
+    expect(rise(40)).toBeGreaterThan(rise(0) + 5);
+    expect(rise(-40)).toBeLessThan(rise(0) - 5);
+  });
+
+  it('往復に編む部品も、編み始めの線を相手に付けられる', () => {
+    const tab = Array.from({ length: 6 }, () => [sc(4)]);
+    const { start, finish, anchor } = endsOf(
+      build([
+        partOf('body', ball),
+        partOf('tab', tab, {
+          start: { type: 'chain', count: 4 },
+          mode: 'flat',
+          placements: [{ to: 'body', round: 8, angle: 90, attach: 'start' }],
+        }),
+      ]),
+      'tab',
+    );
+    expect(distance(start, anchor)).toBeLessThan(3);
+    expect(finish[0]).toBeGreaterThan(start[0] + 25);
+  });
+
+  it('綿の少ない細長い部品は、編み始めを付けても、相手の外へ垂れる', () => {
+    const long = Array.from({ length: 10 }, () => [sc(6)]);
+    const at = (attach: EndName) =>
+      endsOf(
+        build([
+          partOf('body', ball),
+          partOf('arm', long, {
+            stuffing: 'light',
+            placements: [{ to: 'body', round: 10, angle: 90, attach }],
+          }),
+        ]),
+        'arm',
+      );
+    const [byStart, byFinish] = [at('start'), at('finish')];
+    expect(byStart.finish[1]).toBeLessThan(byStart.start[1] - 15);
+    expect(byStart.finish[0]).toBeGreaterThan(28);
+    expect(distance(byStart.finish, byFinish.start)).toBeLessThan(6);
+  });
+});
+
 describe('大きな編み図', () => {
   const time = <T>(run: () => T) => {
     const from = Date.now();

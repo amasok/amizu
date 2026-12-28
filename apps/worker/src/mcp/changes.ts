@@ -52,7 +52,7 @@ export const changeSchema = z.discriminatedUnion('action', [
       {
         action: z.literal('update_part'),
         part,
-        set: fields.describe('変える欄だけ。name・start・mode・stuffing・placements'),
+        set: fields.describe('変える欄だけ。name・start・mode・stuffing・top・placements'),
       },
       STRICT,
     )
