@@ -1273,7 +1273,6 @@ thead th {
 }
 
 .rounds tbody th {
-  font-family: var(--font-title);
   font-weight: 700;
 }
 
@@ -1400,6 +1399,7 @@ ol {
   font-size: 1.75rem;
   font-weight: 700;
   line-height: 2rem;
+  -webkit-text-stroke: 0.035em currentColor;
   color: var(--blue);
 }
 
@@ -1523,6 +1523,16 @@ ol {
 
 #root:has(> .panes) > .bar :is(small, .version-link) {
   color: inherit;
+}
+
+#root:has(> .panes) .badge.reviewing {
+  color: var(--text);
+}
+
+/* 青いヘッダの上でも、確定の印が見えるようにする */
+#root:has(> .panes) > .bar .badge.confirmed {
+  color: var(--blue);
+  background: #ffffff;
 }
 
 .panes {
