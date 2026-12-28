@@ -60,13 +60,13 @@ export async function photoBody(
   bucket: R2Bucket,
   workId: string,
   id: string,
-): Promise<ReadableStream | null> {
+): Promise<R2ObjectBody | null> {
   const [row] = await drizzle(d1)
     .select(KEY)
     .from(photos)
     .innerJoin(works, eq(works.id, photos.workId))
     .where(and(at(workId, id), stored));
-  return row ? ((await bucket.get(keyOf(row)))?.body ?? null) : null;
+  return row ? bucket.get(keyOf(row)) : null;
 }
 
 /** 1 人の利用者から見た写真。見える作品の写真は、だれが足したものでも直せて外せる */
@@ -159,12 +159,12 @@ export function photoStore(
     find,
     discardDue,
 
-    async body(workId: string, id: string): Promise<ReadableStream | null> {
+    async body(workId: string, id: string): Promise<R2ObjectBody | null> {
       const [row] = await db
         .select(KEY)
         .from(photos)
         .where(and(at(workId, id), stored, inVisibleWork));
-      return row ? ((await bucket.get(keyOf(row)))?.body ?? null) : null;
+      return row ? bucket.get(keyOf(row)) : null;
     },
 
     /**

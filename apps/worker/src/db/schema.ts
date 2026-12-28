@@ -1,6 +1,7 @@
 import type {
   Device,
   PhotoView,
+  Scope,
   SourceKind,
   Status,
   Target,
@@ -84,6 +85,17 @@ export const passkeys = sqliteTable('passkeys', {
   signCount: integer('sign_count').notNull(),
   device: text().$type<Device>().notNull(),
   createdAt: integer('created_at').notNull(),
+  lastUsedAt: integer('last_used_at'),
+});
+
+export const tokens = sqliteTable('tokens', {
+  tokenHash: text('token_hash').primaryKey(),
+  id: text().notNull(),
+  userId: text('user_id').notNull(),
+  name: text().notNull(),
+  scope: text().$type<Scope>().notNull(),
+  createdAt: integer('created_at').notNull(),
+  expiresAt: integer('expires_at').notNull(),
   lastUsedAt: integer('last_used_at'),
 });
 

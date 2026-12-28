@@ -1,4 +1,5 @@
-import { and, eq, gt } from 'drizzle-orm';
+import { LOGIN } from '@amizu/contract';
+import { and, count, eq, gt, ne } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { COUNTING } from '../db/daily-usage.ts';
 import { sessions, users } from '../db/schema.ts';
@@ -21,6 +22,10 @@ export interface ActiveSession {
   email: string;
   startedAt: number;
 }
+
+/** ログインしたばかりか。置き忘れた端末から、パスキーやトークンを足されないようにするため */
+export const isFresh = ({ startedAt }: ActiveSession, now: number) =>
+  now < startedAt + LOGIN.freshMinutes * 60 * 1000;
 
 const expiryOf = (startedAt: number, usedAt: number) =>
   Math.min(startedAt + LONGEST, usedAt + IDLE);
@@ -92,6 +97,20 @@ export async function endSession(env: Env, token: string, now: number): Promise<
   if (!found) return;
   await take(env.DB, [rowsCount(env.LOGIN_ROW_LIMIT, now, COUNTING + 1)]);
   await removal(env.DB, tokenHash);
+}
+
+/** 同じ人の、ほかの端末のセッションを全部消す。ログアウトと同じく、枠を使い切っていても必ず行う */
+export async function endOtherSessions(
+  env: Env,
+  { userId, tokenHash }: ActiveSession,
+  now: number,
+): Promise<void> {
+  const db = drizzle(env.DB);
+  const others = and(eq(sessions.userId, userId), ne(sessions.tokenHash, tokenHash));
+  const [found] = await db.select({ rows: count() }).from(sessions).where(others);
+  if (!found || found.rows === 0) return;
+  await take(env.DB, [rowsCount(env.LOGIN_ROW_LIMIT, now, COUNTING + found.rows)]);
+  await db.delete(sessions).where(others);
 }
 
 const removal = (d1: D1Database, tokenHash: string) =>

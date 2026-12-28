@@ -150,7 +150,7 @@ describe('受け付ける中身', () => {
       {
         method: 'PUT',
         headers: {
-          Cookie: await server.signIn('a@example.com'),
+          ...(await server.signIn('a@example.com')),
           Origin: ORIGIN,
           'Content-Type': 'image/jpeg',
         },

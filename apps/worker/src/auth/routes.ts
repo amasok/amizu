@@ -19,7 +19,7 @@ import { usedBytes } from '../photos/store.ts';
 import { isAllowed } from './allowed.ts';
 import { issueChallenge, readChallenge } from './challenge.ts';
 import { discardExpired } from './cleanup.ts';
-import { consumeCode, sendCode } from './codes.ts';
+import { matchCode, sendCode, spendCode } from './codes.ts';
 import {
   challengeCookie,
   clearChallenge,
@@ -41,7 +41,8 @@ import {
   verifyNewPasskey,
   verifyPasskey,
 } from './passkeys.ts';
-import { endSession, ROWS_TO_START, startSession } from './sessions.ts';
+import { tokensOf } from '../tokens/store.ts';
+import { endOtherSessions, endSession, isFresh, ROWS_TO_START, startSession } from './sessions.ts';
 import { addUser, findUserId, ROWS_TO_ADD_USER } from './users.ts';
 
 /**
@@ -63,7 +64,10 @@ type PublicContext = Context<{ Bindings: Env }>;
 /** ログインしていない人も使う経路。`/api` の下 */
 export function loginRoutes({ now, send, wait }: LoginTools) {
   const app = new Hono<{ Bindings: Env }>();
-  app.use('/login/*', limitRate);
+  app.use(
+    '/login/*',
+    limitRate(({ LOGIN_LIMITER }) => LOGIN_LIMITER),
+  );
 
   const takeRows = (c: PublicContext, rows: number) =>
     take(c.env.DB, [rowsCount(c.env.LOGIN_ROW_LIMIT, now(), COUNTING + rows)]);
@@ -89,7 +93,7 @@ export function loginRoutes({ now, send, wait }: LoginTools) {
     setSession(c, await startSession(DB, userId, sessionToken(c), time));
     later(c, 'login_cleanup_failed', () => discardExpired(c.env, time));
     const has = (await passkeysOf(DB, userId)).length > 0;
-    return c.json<Session>({ email, hasPasskey: has });
+    return c.json<Session>({ userId, email, hasPasskey: has });
   };
 
   // 許可したアドレスかどうかは、応答にも、かかる時間にも出さない。調べるのも送るのも、応答の後にする
@@ -110,15 +114,14 @@ export function loginRoutes({ now, send, wait }: LoginTools) {
     if (!body) return failure(c, 400, 'invalid_code');
     const { email, code } = body;
     const { DB, ALLOWED_EMAILS } = c.env;
-    const [consumed] = await Promise.all([
-      consumeCode(c.env, email, code, now()),
-      wait(LEAST_TIME),
-    ]);
+    const [matched] = await Promise.all([matchCode(c.env, email, code, now()), wait(LEAST_TIME)]);
     // 番号を送った後に、許可の一覧から外れていることがある
-    if (!consumed || !isAllowed(ALLOWED_EMAILS, email)) return failure(c, 400, 'invalid_code');
+    if (!matched || !isAllowed(ALLOWED_EMAILS, email)) return failure(c, 400, 'invalid_code');
     const known = await findUserId(DB, email);
     const rows = ROWS_TO_START + (known === undefined ? ROWS_TO_ADD_USER : 0);
+    // 枠が尽きていれば、番号を使い終えずに断る。枠が戻ってから、同じ番号で入れるようにするため
     if (!(await takeRows(c, rows))) return failure(c, 429, 'login_limit');
+    if (!(await spendCode(DB, matched, now()))) return failure(c, 400, 'invalid_code');
     return enter(c, known ?? (await addUser(DB, email, now())), email);
   });
 
@@ -164,14 +167,11 @@ export function accountRoutes(now: () => number) {
 
   const takeRows = (c: Context<SignedInEnv>, rows: number) =>
     take(c.env.DB, [rowsCount(c.env.LOGIN_ROW_LIMIT, now(), COUNTING + rows)]);
-  /** ログインしたばかりか。置き忘れた端末から、パスキーを足されないようにするため */
-  const isFresh = ({ startedAt }: { startedAt: number }) =>
-    now() < startedAt + LOGIN.freshMinutes * 60 * 1000;
 
   app.get('/session', async (c) => {
     const { email, userId } = c.var.session;
     const has = (await passkeysOf(c.env.DB, userId)).length > 0;
-    return c.json<Session>({ email, hasPasskey: has });
+    return c.json<Session>({ userId, email, hasPasskey: has });
   });
 
   app.get('/settings', async (c) => {
@@ -179,14 +179,20 @@ export function accountRoutes(now: () => number) {
     const { email, userId } = c.var.session;
     return c.json<Settings>({
       email,
+      tokens: await tokensOf(DB, userId),
       passkeys: await passkeysOf(DB, userId),
       photoStorage: { used: await usedBytes(DB), limit: Number(PHOTO_STORAGE_LIMIT) },
     });
   });
 
+  app.delete('/sessions/others', async (c) => {
+    await endOtherSessions(c.env, c.var.session, now());
+    return c.body(null, 204);
+  });
+
   app.post('/passkeys/challenge', async (c) => {
     const { session } = c.var;
-    if (!isFresh(session)) return failure(c, 403, 'login_again');
+    if (!isFresh(session, now())) return failure(c, 403, 'login_again');
     const registered = await passkeysOf(c.env.DB, session.userId);
     if (registered.length >= LOGIN.passkeys) return failure(c, 409, 'too_many_passkeys');
     const use = `add:${session.tokenHash}` as const;
@@ -204,7 +210,7 @@ export function accountRoutes(now: () => number) {
   app.post('/passkeys', async (c) => {
     const { DB, LOGIN_KEY } = c.env;
     const { userId, tokenHash } = c.var.session;
-    if (!isFresh(c.var.session)) return failure(c, 403, 'login_again');
+    if (!isFresh(c.var.session, now())) return failure(c, 403, 'login_again');
     const body = await read(c, addPasskeySchema);
     const cookie = challengeCookie(c);
     const challenge = await readChallenge(LOGIN_KEY, `add:${tokenHash}`, cookie, now());

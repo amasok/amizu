@@ -32,18 +32,22 @@ export const ownRequest = defineMiddleware<{ Bindings: Env }>(async (c, next) =>
   return next();
 });
 
+/** 決まった大きさまでの JSON だけを受け付ける */
+export const limitJson = JSON_BODY.limit;
+
 export const limitBody = defineMiddleware((c, next) => bodyOf(c).limit(c, next));
 
 function tooLarge(c: Context) {
   return failure(c, 413, 'payload_too_large');
 }
 
-/** ログインを試せる回数の、接続元ごとの上限。Cloudflare の拠点ごとに数える、おおよその数 */
-export const limitRate = defineMiddleware<{ Bindings: Env }>(async (c, next) => {
-  const key = clientKey(c.req.header('CF-Connecting-IP'));
-  const { success } = await c.env.LOGIN_LIMITER.limit({ key });
-  return success ? next() : failure(c, 429, 'too_many_requests');
-});
+/** 接続元ごとの回数の上限。Cloudflare の拠点ごとに数える、おおよその数 */
+export const limitRate = (limiterOf: (env: Env) => RateLimit) =>
+  defineMiddleware<{ Bindings: Env }>(async (c, next) => {
+    const key = clientKey(c.req.header('CF-Connecting-IP'));
+    const { success } = await limiterOf(c.env).limit({ key });
+    return success ? next() : failure(c, 429, 'too_many_requests');
+  });
 
 /** IPv6 は、1 つの契約に割り当てられる /64 をまとめて 1 つと数える */
 export function clientKey(ip: string | undefined): string {
@@ -61,7 +65,7 @@ export function clientKey(ip: string | undefined): string {
     .join(':');
 }
 
-function isOwnOrigin(origin: string | undefined, url: URL, environment: string): boolean {
+export function isOwnOrigin(origin: string | undefined, url: URL, environment: string): boolean {
   if (origin === undefined) return false;
   // 手元では、別のポートの dev:web からも使う
   if (environment === 'local' && /^http:\/\/localhost(?::[0-9]+)?$/.test(origin)) return true;

@@ -41,7 +41,7 @@ describe('書き込みの Origin', () => {
     const response = await server.fetch('/api/works', {
       method: 'POST',
       headers: {
-        Cookie: await server.signIn('a@example.com'),
+        ...(await server.signIn('a@example.com')),
         'Content-Type': 'application/json',
       },
       body: '{"name":"x"}',
@@ -68,7 +68,7 @@ describe('本文', () => {
     const streamed = await server.fetch('/api/works', {
       method: 'POST',
       headers: {
-        Cookie: await server.signIn('a@example.com'),
+        ...(await server.signIn('a@example.com')),
         Origin: ORIGIN,
         'Content-Type': 'application/json',
       },

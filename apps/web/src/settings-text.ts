@@ -1,4 +1,4 @@
-import type { Passkey } from '@amizu/contract';
+import type { Passkey, Token } from '@amizu/contract';
 
 /** 0 時からの日数。端末の時刻で数える */
 const dayOf = (time: number) => {
@@ -13,13 +13,29 @@ function dateText(time: number, now: number): string {
   return year === new Date(now).getFullYear() ? day : `${String(year)} 年 ${day}`;
 }
 
+/** 「今日」「きのう」か、日付と `suffix` */
+function lastDayText(time: number, now: number, suffix = ''): string {
+  const days = dayOf(now) - dayOf(time);
+  return days <= 0 ? '今日' : days === 1 ? 'きのう' : dateText(time, now) + suffix;
+}
+
 /** 「12 月 20 日に登録、きのう使用」 */
 export function passkeyText({ createdAt, lastUsedAt }: Passkey, now: number): string {
   const added = `${dateText(createdAt, now)}に登録`;
   if (lastUsedAt === null) return `${added}、未使用`;
-  const days = dayOf(now) - dayOf(lastUsedAt);
-  const used = days <= 0 ? '今日' : days === 1 ? 'きのう' : `${dateText(lastUsedAt, now)}に`;
-  return `${added}、${used}使用`;
+  return `${added}、${lastDayText(lastUsedAt, now, 'に')}使用`;
+}
+
+/** 残りがこの日数より少なくなったら、目立たせる */
+const SOON = 7;
+
+/** 「最後に使った日 きのう」と「あと 82 日」。`soon` なら、期限を目立たせる */
+export function tokenText({ lastUsedAt, expiresAt }: Token, now: number) {
+  const used =
+    lastUsedAt === null ? 'まだ使っていません' : `最後に使った日 ${lastDayText(lastUsedAt, now)}`;
+  const left = Math.ceil((expiresAt - now) / (24 * 60 * 60 * 1000));
+  const expiry = left > 0 ? `あと ${String(left)} 日` : '期限が切れました';
+  return { used, expiry, soon: left <= SOON };
 }
 
 /** 写真の量。1 GB = 1,000 MB で数える */

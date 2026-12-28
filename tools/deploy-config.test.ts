@@ -63,11 +63,13 @@ describe('デプロイ用の設定', () => {
     expect(origins).toEqual(['https://amizu-dev.kounoco.net', 'https://amizu.kounoco.net']);
   });
 
-  it.each(environments)('%s は、送るメールと、ログインを試せる回数に上限がある', (env) => {
+  it.each(environments)('%s は、送るメールと、ログインと /mcp を試せる回数に上限がある', (env) => {
     const mails = ['MAIL_DAILY_LIMIT', 'MAIL_MONTHLY_LIMIT'].map((name) => textOf(env, name));
     expect(mails).toEqual(MAILS[env as keyof typeof MAILS]);
     expect(read(env).ratelimits).toMatchObject([
       { name: 'LOGIN_LIMITER', simple: { limit: 10, period: 60 } },
+      { name: 'MCP_CLIENT_LIMITER', simple: { limit: 120, period: 60 } },
+      { name: 'MCP_TOKEN_LIMITER', simple: { limit: 60, period: 60 } },
     ]);
   });
 
@@ -83,6 +85,13 @@ describe('デプロイ用の設定', () => {
     // 100 行は、数えずに書く分の余裕
     expect(rows[0] + rows[1]).toBeLessThanOrEqual(ROWS_PER_DAY - 100);
     expect(bytes).toBeLessThanOrEqual(PHOTO_BYTES);
+  });
+
+  it('回数の上限を、ほかの環境やほかの上限と分けて数えている', () => {
+    const ids = [undefined, ...environments].flatMap((env) =>
+      read(env).ratelimits.map(({ namespace_id }) => namespace_id),
+    );
+    expect(new Set(ids).size).toBe(9);
   });
 
   it('写真の置き場所を、環境の間で分けている', () => {

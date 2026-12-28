@@ -3,7 +3,7 @@ import { defineConfig, devices } from '@playwright/test';
 const PORT = 8890;
 const WORKER = `http://localhost:${String(PORT)}`;
 /** テストごとに別の人でログインする */
-const EMAILS = ['login', 'works'].flatMap((name) =>
+const EMAILS = ['login', 'works', 'agent'].flatMap((name) =>
   Array.from({ length: 8 }, (_, index) => `${name}-${String(index + 1)}@example.com`),
 );
 
