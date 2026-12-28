@@ -93,10 +93,16 @@ interface UploadSettings {
   content?: Uint8Array<ArrayBuffer>;
 }
 
-/** 先頭だけが JPEG の、架空の写真 */
+/** 印だけの、いちばん短い JPEG の頭 (始まり、1 × 1 の白黒の大きさ、絵のデータの始まり) */
+const JPEG_HEAD = Uint8Array.fromHex(
+  'ffd8' + 'ffc0000b080001000101011100' + 'ffda0008010100003f00',
+);
+
+/** 形だけが JPEG の、架空の写真。付属情報がないので、そのまま保存される。27 バイトから */
 export function jpeg(bytes = 100, fill = 0): Uint8Array<ArrayBuffer> {
   const content = new Uint8Array(bytes).fill(fill);
-  content.set([0xff, 0xd8, 0xff, 0xe0]);
+  content.set(JPEG_HEAD);
+  content.set([0xff, 0xd9], bytes - 2);
   return content;
 }
 

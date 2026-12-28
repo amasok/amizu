@@ -3,6 +3,7 @@ import { type Context, Hono } from 'hono';
 import { failure, read, refused } from '../app/failure.ts';
 import type { SignedInEnv } from '../app/signed-in.ts';
 import type { Result } from '../works/result.ts';
+import { cleanJpeg } from './clean-jpeg.ts';
 import { isSigned } from './signed-url.ts';
 import { photoBody } from './store.ts';
 
@@ -25,8 +26,9 @@ export function photosRoutes() {
     const id = photoIdSchema.safeParse(c.req.param('id'));
     const view = photoViewSchema.safeParse(c.req.query('view'));
     if (!id.success || !view.success) return failure(c, 400, 'invalid_request');
-    const content = await c.req.arrayBuffer();
-    if (!isJpeg(content)) return failure(c, 400, 'invalid_photo');
+    // 画面は描き直してから送るが、API に直に送られたものにも、付属情報を残さない
+    const content = cleanJpeg(new Uint8Array(await c.req.arrayBuffer()));
+    if (!content) return failure(c, 400, 'invalid_photo');
     return answer(c, await c.var.photos.add(c.req.param('workId'), id.data, view.data, content));
   });
 
@@ -60,11 +62,6 @@ export function signedPhotosRoutes(now: () => number) {
   });
   return app;
 }
-
-const isJpeg = (content: ArrayBuffer) => {
-  const [a, b, c] = new Uint8Array(content);
-  return a === 0xff && b === 0xd8 && c === 0xff;
-};
 
 const jpeg = (c: Context, photo: R2ObjectBody | null, headers: Record<string, string> = {}) =>
   photo
