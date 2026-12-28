@@ -50,7 +50,9 @@ export function signedPhotosRoutes(now: () => number) {
     const { workId, photoId } = c.req.param();
     const { expires, signature } = c.req.query();
     const { DB, PHOTOS, PHOTO_URL_KEY } = c.env;
-    if (!(await isSigned(PHOTO_URL_KEY, { workId, photoId, expires, signature }, now()))) {
+    if (
+      !(await isSigned('photo', PHOTO_URL_KEY, { workId, id: photoId, expires, signature }, now()))
+    ) {
       return failure(c, 403, 'forbidden');
     }
     return jpeg(c, await photoBody(DB, PHOTOS, workId, photoId));

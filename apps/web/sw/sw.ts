@@ -10,7 +10,7 @@ const PREFIX = 'amizu-screens-';
 const CACHE = PREFIX + version;
 /** 名前に中身の印が入っているので、版が違っても、同じ名前なら同じ中身 */
 const isAsset = (path: string) => path.startsWith('/assets/');
-const NOT_SCREENS = /^\/(?:api|mcp|photos)(?:\/|$)|^\/sw\.js$/;
+const NOT_SCREENS = /^\/(?:api|mcp|photos|pictures)(?:\/|$)|^\/sw\.js$/;
 
 /** 1 つでも残せなければ、この版を入れない。前の版がそのまま動く */
 async function keepFiles(): Promise<void> {

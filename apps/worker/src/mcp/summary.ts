@@ -1,5 +1,7 @@
 import {
   assemblePattern,
+  countPieces,
+  countPlaced,
   type Pattern,
   shapePart,
   type Size,
@@ -16,6 +18,29 @@ export const SIZE_LIMITS = {
   /** そのうち、綿を固く詰めない部品の個数。垂れる角度を 1 個ずつ探すので、時間がかかる */
   limpPieces: 8,
 } as const;
+/** 絵に描く付属品の個数。目が並ぶ作品でも 10 個ほど */
+const PICTURE_ACCESSORIES = 100;
+
+const sum = (values: Iterable<number>) => [...values].reduce((total, value) => total + value, 0);
+
+/** 1 回の要求で、作品全体を組み立てられる大きさか */
+function isSmall({ parts }: Pattern, pieces: ReadonlyMap<string, number>): boolean {
+  const limp = parts.filter(
+    ({ stuffing, placements }) => stuffing !== 'firm' && placements.length > 0,
+  );
+  return (
+    sum(parts.map(({ rounds }) => rounds.length)) <= SIZE_LIMITS.rounds &&
+    sum(pieces.values()) <= SIZE_LIMITS.pieces &&
+    sum(limp.map(({ id }) => pieces.get(id) ?? 0)) <= SIZE_LIMITS.limpPieces
+  );
+}
+
+/** 1 回の要求で、3D の絵を描ける大きさか */
+export function canDraw(pattern: Pattern): boolean {
+  const pieces = countPieces(pattern.parts);
+  const accessories = pattern.accessories.map(({ placements }) => countPlaced(placements, pieces));
+  return isSmall(pattern, pieces) && sum(accessories) <= PICTURE_ACCESSORIES;
+}
 
 const tenth = (value: number) => Math.round(value * 10) / 10;
 export const rounded = (size: Size): Size => ({
@@ -55,16 +80,7 @@ function sizesOf(
   pieces: ReadonlyMap<string, number>,
   first: ReadonlySet<string>,
 ): { sizes: Map<string, Size>; size: Size | null } {
-  const sum = (values: Iterable<number>) => [...values].reduce((total, value) => total + value, 0);
-  const rounds = sum(pattern.parts.map((part) => part.rounds.length));
-  const limp = pattern.parts.filter(
-    ({ stuffing, placements }) => stuffing !== 'firm' && placements.length > 0,
-  );
-  if (
-    rounds <= SIZE_LIMITS.rounds &&
-    sum(pieces.values()) <= SIZE_LIMITS.pieces &&
-    sum(limp.map(({ id }) => pieces.get(id) ?? 0)) <= SIZE_LIMITS.limpPieces
-  ) {
+  if (isSmall(pattern, pieces)) {
     const { shapes, size } = assemblePattern(pattern, { stitches: false });
     return {
       sizes: new Map(shapes.map((shape) => [shape.part, rounded(shape.size)])),

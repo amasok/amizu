@@ -1,3 +1,4 @@
+import { VERSION_LIMITS } from '@amizu/contract';
 import { idSchema, PATTERN_LIMITS } from '@amizu/pattern';
 import { z } from 'zod';
 import { STRICT } from './results.ts';
@@ -20,6 +21,15 @@ export const changeSchema = z.discriminatedUnion('action', [
   z
     .strictObject({ action: z.literal('set_pattern'), pattern: fields }, STRICT)
     .describe('編み図の全体を置き換える。初めての版はこれで書く。changes の先頭にだけ書ける'),
+  z
+    .strictObject(
+      {
+        action: z.literal('restore_version'),
+        version: z.int().min(1).max(VERSION_LIMITS.perWork).describe('前の版の番号'),
+      },
+      STRICT,
+    )
+    .describe('前の版の内容に戻す。続けて直せる。changes の先頭にだけ書ける'),
   z
     .strictObject({ action: z.literal('set_gauge'), gauge: fields }, STRICT)
     .describe('ゲージ { "stitchMm", "roundMm" } を置き換える'),
@@ -97,17 +107,25 @@ const isFields = (value: unknown): value is Fields =>
 const idOf = (value: unknown) => (isFields(value) ? value['id'] : undefined);
 
 /**
- * 変更を上から順に当てる。`before` は書き換えない。
+ * 変更を上から順に当てる。`before` は書き換えない。`restored` は、`restore_version` で戻す版の編み図。
  * 段の番号は、前の変更を当てた後の番号。1 つでも当てられなければ、そこでやめる
  */
-export function applyChanges(before: unknown, changes: readonly Change[]): Applied {
+export function applyChanges(
+  before: unknown,
+  changes: readonly Change[],
+  restored: unknown = null,
+): Applied {
   let pattern = before;
   for (const [index, change] of changes.entries()) {
     try {
-      if (change.action === 'set_pattern' && index > 0) {
-        throw new Unusable('set_pattern は、changes の先頭にだけ書けます');
+      const { action } = change;
+      if ((action === 'set_pattern' || action === 'restore_version') && index > 0) {
+        throw new Unusable(`${action} は、changes の先頭にだけ書けます`);
       }
-      pattern = apply(pattern, change);
+      if (action === 'restore_version' && !isFields(restored)) {
+        throw new Unusable('その版はありません。いまの版の番号より小さい番号を書いてください');
+      }
+      pattern = action === 'restore_version' ? restored : apply(pattern, change);
     } catch (error) {
       if (!(error instanceof Unusable)) throw error;
       return { ok: false, change: index, message: error.message };
@@ -116,7 +134,7 @@ export function applyChanges(before: unknown, changes: readonly Change[]): Appli
   return { ok: true, pattern };
 }
 
-function apply(before: unknown, change: Change): unknown {
+function apply(before: unknown, change: Exclude<Change, { action: 'restore_version' }>): unknown {
   if (change.action === 'set_pattern') return change.pattern;
   if (!isFields(before)) {
     throw new Unusable('まだ編み図がありません。先頭に set_pattern を書いてください');

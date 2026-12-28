@@ -418,6 +418,8 @@ describe('出してはいけないもの', () => {
       'calculated',
       'latest',
       'pattern',
+      'picture',
+      'pictureNote',
       'status',
       'version',
     ]);

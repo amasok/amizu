@@ -7,6 +7,7 @@ import { findSession } from '../auth/sessions.ts';
 import { mcpRoutes } from '../mcp/routes.ts';
 import { patternsRoutes } from '../patterns/routes.ts';
 import { photosRoutes, signedPhotosRoutes } from '../photos/routes.ts';
+import { signedPicturesRoutes } from '../pictures/routes.ts';
 import { tokensRoutes } from '../tokens/routes.ts';
 import { worksRoutes } from '../works/routes.ts';
 import { apiHeaders } from './api-headers.ts';
@@ -62,9 +63,10 @@ export function createApp(tools: LoginTools = TOOLS) {
   app.route('/api/works', photosRoutes());
   app.route('/api/works', patternsRoutes());
 
-  // この 2 つは、ログインの Cookie を見ない
+  // この 3 つは、ログインの Cookie を見ない
   app.route('/mcp', mcpRoutes(now));
   app.route('/photos', signedPhotosRoutes(now));
+  app.route('/pictures', signedPicturesRoutes(now));
 
   app.notFound((c) => failure(c, 404, 'not_found'));
 
