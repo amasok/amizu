@@ -146,9 +146,14 @@ describe('公開鍵の取得', () => {
     ['JSON でない', () => Promise.resolve(new Response('<html>'))],
     ['鍵の形でない', () => Promise.resolve(Response.json({ keys: 'x' }))],
     ['鍵がない', () => Promise.resolve(Response.json({ keys: [] }))],
-  ])('%s ときは断る', async (_name, answer) => {
-    const get = app(new Server(), answer);
-    expect(await outcome(await get())).toEqual([401, 'unauthorized']);
+  ])('%s ときは、ログイン切れと分けて断り、要求のたびには取り直さない', async (_name, answer) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const fetchKeys = vi.fn(answer);
+    const get = app(new Server(), fetchKeys);
+    for (let i = 0; i < 5; i++) {
+      expect(await outcome(await get())).toEqual([500, 'internal_error']);
+    }
+    expect(fetchKeys).toHaveBeenCalledOnce();
     expect(await count('users')).toBe(0);
   });
 
@@ -184,10 +189,19 @@ describe('公開鍵の取得', () => {
 });
 
 it.each([
-  ['__proto__ で状態を足す', '{"name":"a","__proto__":{"status":"confirmed","mine":false}}'],
-  ['constructor を足す', '{"name":"a","constructor":{"prototype":{"status":"confirmed"}}}'],
-  ['とても深い配列', `{"name":"a","yarns":${'['.repeat(15_000)}${']'.repeat(15_000)}}`],
-  ['とても大きい版', '{"name":"a","version":1e400}'],
+  [
+    '__proto__ で状態を足す',
+    '{"id":"00000000-0000-4000-8000-000000000000","name":"a","__proto__":{"status":"confirmed","mine":false}}',
+  ],
+  [
+    'constructor を足す',
+    '{"id":"00000000-0000-4000-8000-000000000000","name":"a","constructor":{"prototype":{"status":"confirmed"}}}',
+  ],
+  [
+    'とても深い配列',
+    `{"id":"00000000-0000-4000-8000-000000000000","name":"a","yarns":${'['.repeat(15_000)}${']'.repeat(15_000)}}`,
+  ],
+  ['とても大きい版', '{"id":"00000000-0000-4000-8000-000000000000","name":"a","version":1e400}'],
 ])('細工した本文 (%s) で、状態も原型も変わらない', async (_name, body) => {
   const a = new Server().person('a@example.com');
   const response = await a.send('POST', '', body);

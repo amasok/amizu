@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const PORT = 8790;
+const PORT = 8890;
 const WORKER = `http://localhost:${String(PORT)}`;
 
 export default defineConfig({

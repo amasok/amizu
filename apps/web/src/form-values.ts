@@ -1,10 +1,10 @@
 import {
-  createWorkSchema,
   LIMITS,
   type Size,
   type SourceKind,
   type Work,
   type WorkFields,
+  workFieldsSchema,
   type Yarn,
 } from '@amizu/contract';
 
@@ -65,7 +65,7 @@ export class FormError extends Error {}
 /** 送る形にする。間違いがあれば FormError を投げる */
 export function toFields(values: FormValues): WorkFields {
   if (values.name.trim() === '') throw new FormError('名前を入れてください。');
-  const fields = createWorkSchema.safeParse({
+  const fields = workFieldsSchema.safeParse({
     name: values.name,
     memo: values.memo,
     sourceKind: values.sourceKind,

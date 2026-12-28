@@ -11,6 +11,7 @@
 
 ```sh
 npm ci
+npm run build        # 初めてのとき。Worker が配る画面を作る
 npm run dev:worker   # API (http://localhost:8787)
 npm run dev:web      # 画面 (http://localhost:5173)
 ```

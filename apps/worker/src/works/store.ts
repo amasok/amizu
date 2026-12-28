@@ -1,4 +1,5 @@
 import {
+  type CreateWork,
   LIMITS,
   type UpdateWork,
   type Visibility,
@@ -6,7 +7,7 @@ import {
   type WorkFields,
   type WorkSummary,
 } from '@amizu/contract';
-import { and, count, desc, eq, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, ne, or, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { works } from '../db/schema.ts';
 
@@ -74,13 +75,21 @@ export function workStore(
       return row ? done(toWork(row, userId)) : refuse('not_found');
     },
 
-    async create(fields: WorkFields): Promise<Result<Work>> {
-      const [owned] = await db.select({ works: count() }).from(works).where(own);
+    /**
+     * 同じ ID の送り直しは、まだ直していない自分の作品なら、同じ行に書き直す。
+     * 作品の数は先に数えるので、同時に登録すると少し超えることがある
+     */
+    async create({ id, ...fields }: CreateWork): Promise<Result<Work>> {
+      const [owned] = await db
+        .select({ works: count() })
+        .from(works)
+        .where(and(own, ne(works.id, id)));
       if (!owned || owned.works >= LIMITS.worksPerPerson) return refuse('too_many_works');
       if (!(await takeWrite())) return refuse('daily_limit');
+      const columns = toColumns(fields);
       const row: Row = {
-        ...toColumns(fields),
-        id: crypto.randomUUID(),
+        ...columns,
+        id,
         ownerId: userId,
         visibility: 'private',
         status: 'waiting',
@@ -88,8 +97,16 @@ export function workStore(
         createdAt: now,
         updatedAt: now,
       };
-      await db.insert(works).values(row);
-      return done(toWork(row, userId));
+      const [written] = await db
+        .insert(works)
+        .values(row)
+        .onConflictDoUpdate({
+          target: works.id,
+          set: { ...columns, updatedAt: now },
+          setWhere: sql`${own} AND ${works.version} = 1`,
+        })
+        .returning();
+      return written ? done(toWork(written, userId)) : refuse('conflict');
     },
 
     async update(id: string, { version, ...fields }: UpdateWork): Promise<Result<Work>> {

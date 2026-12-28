@@ -5,6 +5,7 @@ import { dateOf, SOURCE_KINDS, STATUSES, VISIBILITIES } from './labels.ts';
 import { Header, Link, LoadFailed, Loading } from './parts.tsx';
 import { goTo } from './path.ts';
 import { useLoaded } from './use-loaded.ts';
+import { useMounted } from './use-mounted.ts';
 
 export function WorkDetail({ id }: { id: string }) {
   const { result, retry, setValue } = useLoaded(getWork, id);
@@ -98,6 +99,7 @@ function OwnerActions({ work, onChange }: { work: Work; onChange: (work: Work) =
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
   const [message, setMessage] = useState('');
+  const isMounted = useMounted();
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -116,7 +118,7 @@ function OwnerActions({ work, onChange }: { work: Work; onChange: (work: Work) =
   const remove = () =>
     run(async () => {
       await deleteWork(work.id);
-      goTo('/', { replace: true });
+      if (isMounted()) goTo('/', { replace: true });
     });
 
   return (

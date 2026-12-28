@@ -1,4 +1,4 @@
-import { createWorkSchema, type Work } from '@amizu/contract';
+import { type Work, workFieldsSchema } from '@amizu/contract';
 import { describe, expect, it } from 'vitest';
 import { EMPTY_FORM, EMPTY_YARN, type FormValues, toFields, toForm } from '../src/form-values.ts';
 
@@ -7,7 +7,7 @@ const size = (heightMm: string) => ({ heightMm, widthMm: '', depthMm: '' });
 
 describe('送る形にする', () => {
   it('名前だけなら、ほかは空にする', () => {
-    expect(form({})).toEqual(createWorkSchema.parse({ name: 'a' }));
+    expect(form({})).toEqual(workFieldsSchema.parse({ name: 'a' }));
   });
 
   it('全角の数字と小数点を読む', () => {
@@ -37,7 +37,7 @@ describe('送る形にする', () => {
 });
 
 it('開いてそのまま保存しても、何も変わらない', () => {
-  const fields = createWorkSchema.parse({
+  const fields = workFieldsSchema.parse({
     name: 'ねこ',
     memo: 'a\nb',
     sourceKind: 'mascot',

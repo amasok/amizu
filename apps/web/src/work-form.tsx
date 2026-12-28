@@ -8,20 +8,25 @@ import { SOURCE_KINDS } from './labels.ts';
 import { Header, LoadFailed, Loading } from './parts.tsx';
 import { goBack, goTo } from './path.ts';
 import { useLoaded } from './use-loaded.ts';
+import { useMounted } from './use-mounted.ts';
 
-export const NewWork = () => (
-  <>
-    <Header title="作品を登録" back="/" />
-    <WorkForm
-      initial={EMPTY_FORM}
-      submitLabel="登録する"
-      save={async (fields) => {
-        const work = await createWork(fields);
-        goTo(`/works/${work.id}`, { replace: true });
-      }}
-    />
-  </>
-);
+export function NewWork() {
+  // 送り直しても、同じ作品として登録する
+  const [id] = useState(() => crypto.randomUUID());
+  return (
+    <>
+      <Header title="作品を登録" back="/" />
+      <WorkForm
+        initial={EMPTY_FORM}
+        submitLabel="登録する"
+        save={(fields) => createWork({ ...fields, id })}
+        onSaved={() => {
+          goTo(`/works/${id}`, { replace: true });
+        }}
+      />
+    </>
+  );
+}
 
 export function EditWork({ id }: { id: string }) {
   const { result, retry } = useLoaded(getWork, id);
@@ -49,8 +54,8 @@ const EditForm = ({ work, detail }: { work: Work; detail: string }) => (
     initial={toForm(work)}
     openDetails
     submitLabel="保存する"
-    save={async (fields) => {
-      await updateWork(work.id, { ...fields, version: work.version });
+    save={(fields) => updateWork(work.id, { ...fields, version: work.version })}
+    onSaved={() => {
       goBack(detail);
     }}
   />
@@ -60,11 +65,13 @@ function WorkForm(props: {
   initial: FormValues;
   openDetails?: boolean;
   submitLabel: string;
-  save: (fields: WorkFields) => Promise<void>;
+  save: (fields: WorkFields) => Promise<Work>;
+  onSaved: () => void;
 }) {
   const [values, setValues] = useState(props.initial);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const isMounted = useMounted();
   /** 1 つの欄を書き換える関数 */
   const set =
     <K extends keyof FormValues>(key: K) =>
@@ -79,6 +86,8 @@ function WorkForm(props: {
     setMessage('');
     try {
       await props.save(toFields(values));
+      // 待つ間に戻っていたら、いま見ている画面を動かさない
+      if (isMounted()) props.onSaved();
     } catch (error) {
       setMessage(error instanceof FormError ? error.message : messageOf(error));
       setBusy(false);

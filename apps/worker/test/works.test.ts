@@ -29,7 +29,7 @@ const listed = async (person: Person) =>
 describe('作品', () => {
   it('登録すると、自分だけが見える「編み図案待ち」になる', async () => {
     const { a } = people();
-    const response = await a.send('POST', '', { name: 'くま' });
+    const response = await a.post({ name: 'くま' });
     expect(response.status).toBe(201);
     const work = workSchema.parse(await response.json());
     expect(work).toMatchObject({ status: 'waiting', visibility: 'private', mine: true });
@@ -46,6 +46,26 @@ describe('作品', () => {
     expect(response.status).toBe(200);
     const after = await get(a, work);
     expect(after).toEqual({ ...work, ...changed, version: 2, updatedAt: server.time });
+  });
+
+  it('応答が届かずに送り直しても、作品は 1 つで、最後に送った中身になる', async () => {
+    const { a } = people();
+    const { id } = await a.create({ name: '1 回目' });
+    const again = await a.post({ id, name: '2 回目' });
+    expect(again.status).toBe(201);
+    expect((await listed(a)).map(({ name }) => name)).toEqual(['2 回目']);
+  });
+
+  it('登録の送り直しで、直した後の作品と、ほかの人の作品を書き換えない', async () => {
+    const { a, b } = people();
+    const work = await a.create();
+    await a.share(work);
+    const { id } = work;
+    expect(await outcome(await b.post({ id, name: 'x' }))).toEqual([409, 'conflict']);
+    expect(await get(a, work)).toEqual({ ...work, visibility: 'shared' });
+    await a.send('PUT', `/${id}`, edit(work, { name: '直した' }));
+    expect(await outcome(await a.post({ id, name: 'x' }))).toEqual([409, 'conflict']);
+    expect((await get(a, work)).name).toBe('直した');
   });
 
   it('一覧は、新しく直した順', async () => {
@@ -70,7 +90,7 @@ describe('作品', () => {
     const { a } = people();
     const refused = [400, 'invalid_request'];
     const status = 'confirmed';
-    expect(await outcome(await a.send('POST', '', { name: 'a', status }))).toEqual(refused);
+    expect(await outcome(await a.post({ name: 'a', status }))).toEqual(refused);
     const work = await a.create();
     const update = await a.send('PUT', `/${work.id}`, { ...edit(work), status });
     expect(await outcome(update)).toEqual(refused);

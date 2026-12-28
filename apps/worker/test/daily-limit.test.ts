@@ -28,7 +28,7 @@ function metered(database: D1Database) {
   return { DB, written: () => rows };
 }
 
-it('1 回の書き込みは、数える行を入れて 2 行。読むときと断るときは、多くて 1 行', async () => {
+it('1 回の書き込みは、数える行を入れて 2 行。読むときと断るときは 0 行', async () => {
   const { DB, written } = metered(env.DB);
   const server = new Server({ DB });
   const [a, b] = [server.person('a@example.com'), server.person('b@example.com')];
@@ -52,8 +52,11 @@ it('1 回の書き込みは、数える行を入れて 2 行。読むときと�
     await rowsOf(() => a.send('GET', `/${work.id}`)),
     await rowsOf(() => a.send('PUT', `/${work.id}`, edit(work))),
     await rowsOf(() => b.send('DELETE', `/${work.id}`)),
-    await rowsOf(() => a.send('POST', '', { name: '' })),
+    await rowsOf(() => a.post({ name: '' })),
   ]).toEqual([0, 0, 0, 0, 0]);
+  server.env.DAILY_WRITE_LIMIT = '1';
+  expect(await rowsOf(() => a.post({ name: 'x' }))).toBe(0);
+  server.env.DAILY_WRITE_LIMIT = '1000';
   expect(await rowsOf(() => a.send('DELETE', `/${work.id}`))).toBe(2);
 });
 
@@ -64,7 +67,7 @@ it('上限に届くと、全員のすべての書き込みを断り、次の日 
   await a.share(work);
   await b.create();
   for (const response of [
-    await a.send('POST', '', { name: 'x' }),
+    await a.post({ name: 'x' }),
     await b.send('PUT', `/${work.id}`, edit(work)),
     await a.share(work),
     await a.send('DELETE', `/${work.id}`),
@@ -74,7 +77,7 @@ it('上限に届くと、全員のすべての書き込みを断り、次の日 
   expect(await count('works')).toBe(2);
   expect((await a.send('GET')).status).toBe(200);
   server.time += DAY;
-  expect((await a.send('POST', '', { name: 'x' })).status).toBe(201);
+  expect((await a.post({ name: 'x' })).status).toBe(201);
 });
 
 it('同時に来ても、上限を超えない', async () => {
@@ -84,7 +87,7 @@ it('同時に来ても、上限を超えない', async () => {
 
 it.each(['0', '', 'x', '-1'])('上限が %j なら、何も書かせない', async (DAILY_WRITE_LIMIT) => {
   const a = new Server({ DAILY_WRITE_LIMIT }).person('a@example.com');
-  expect(await outcome(await a.send('POST', '', { name: 'x' }))).toEqual(LIMITED);
+  expect(await outcome(await a.post({ name: 'x' }))).toEqual(LIMITED);
 });
 
 it('1 人が登録できる数に上限がある', async () => {
@@ -100,6 +103,6 @@ it('1 人が登録できる数に上限がある', async () => {
     .bind(LIMITS.worksPerPerson)
     .run();
   expect(await count('works')).toBe(LIMITS.worksPerPerson);
-  expect(await outcome(await a.send('POST', '', { name: 'x' }))).toEqual([409, 'too_many_works']);
-  expect((await server.person('b@example.com').send('POST', '', { name: 'x' })).status).toBe(201);
+  expect(await outcome(await a.post({ name: 'x' }))).toEqual([409, 'too_many_works']);
+  expect((await server.person('b@example.com').post({ name: 'x' })).status).toBe(201);
 });

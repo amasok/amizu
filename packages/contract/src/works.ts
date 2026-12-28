@@ -16,13 +16,14 @@ export const LIMITS = {
   worksPerPerson: 500,
 } as const;
 
-/** 改行も制御文字もない、1 行の文字列 */
-const line = (max: number) =>
-  z
-    .string()
-    .trim()
-    .max(max)
-    .regex(/^\P{Cc}*$/u);
+/** 1 行の欄に入れない文字。制御文字、サロゲートの片割れ、行と段落の区切り、文字の向きを変える文字 */
+const LINE = /^[^\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069]*$/u;
+/** メモは、改行とタブを入れてよい */
+const TEXT = /^(?:[^\p{Cc}\p{Cs}]|[\n\r\t])*$/u;
+/** 目に見える文字が 1 つはある */
+const VISIBLE = /[^\p{C}\p{Z}]/u;
+
+const line = (max: number) => z.string().trim().max(max).regex(LINE);
 const millimeters = ({ min, max }: { min: number; max: number }) =>
   z.number().min(min).max(max).nullable();
 
@@ -63,12 +64,8 @@ const NO_SIZE: Size = { heightMm: null, widthMm: null, depthMm: null };
 const NO_GAUGE: Gauge = { stitchMm: null, roundMm: null };
 
 const fields = {
-  name: line(LIMITS.name).min(1),
-  // 改行とタブのほかの制御文字は入れない
-  memo: z
-    .string()
-    .max(LIMITS.memo)
-    .regex(/^(?:\P{Cc}|[\n\r\t])*$/u),
+  name: line(LIMITS.name).regex(VISIBLE),
+  memo: z.string().max(LIMITS.memo).regex(TEXT),
   sourceKind: sourceKindSchema,
   size: sizeSchema,
   yarns: yarnsSchema,
@@ -80,20 +77,25 @@ const fields = {
 const targetFitsKind = ({ sourceKind, target }: { sourceKind: SourceKind; target: unknown }) =>
   target === null || sourceKind === 'mascot';
 
-/** 登録。名前だけで足りる */
+const newFields = {
+  name: fields.name,
+  memo: fields.memo.default(''),
+  sourceKind: fields.sourceKind.default('crochet'),
+  size: fields.size.default(NO_SIZE),
+  yarns: fields.yarns.default([]),
+  hookSize: fields.hookSize.default(''),
+  gauge: fields.gauge.default(NO_GAUGE),
+  target: fields.target.default(null),
+};
+/** 作品の欄。名前だけで足りる */
+export const workFieldsSchema = z.strictObject(newFields).refine(targetFitsKind);
+export type WorkFields = z.output<typeof workFieldsSchema>;
+
+/** 登録。`id` は画面が作る。応答が届かずに送り直しても、作品が 2 つにならないようにするため */
 export const createWorkSchema = z
-  .strictObject({
-    name: fields.name,
-    memo: fields.memo.default(''),
-    sourceKind: fields.sourceKind.default('crochet'),
-    size: fields.size.default(NO_SIZE),
-    yarns: fields.yarns.default([]),
-    hookSize: fields.hookSize.default(''),
-    gauge: fields.gauge.default(NO_GAUGE),
-    target: fields.target.default(null),
-  })
+  .strictObject({ ...newFields, id: z.uuid().toLowerCase() })
   .refine(targetFitsKind);
-export type WorkFields = z.output<typeof createWorkSchema>;
+export type CreateWork = z.output<typeof createWorkSchema>;
 
 /** 編集。書き落とした欄が消えないように、すべての欄を求める。`version` は、開いたときの版 */
 export const updateWorkSchema = z
@@ -113,13 +115,15 @@ const state = {
   updatedAt: z.int(),
 };
 
-export const workSchema = z.strictObject({ ...fields, ...state, version: z.int().min(1) });
+// 応答は、知らない欄を無視して読む。欄を足した後も、開いたままの古い画面が動くようにするため
+
+export const workSchema = z.object({ ...fields, ...state, version: z.int().min(1) });
 export type Work = z.infer<typeof workSchema>;
 
-export const workSummarySchema = z.strictObject({
+export const workSummarySchema = z.object({
   name: fields.name,
   sourceKind: fields.sourceKind,
   ...state,
 });
 export type WorkSummary = z.infer<typeof workSummarySchema>;
-export const workListSchema = z.strictObject({ works: z.array(workSummarySchema) });
+export const workListSchema = z.object({ works: z.array(workSummarySchema) });

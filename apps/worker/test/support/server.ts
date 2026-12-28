@@ -88,8 +88,13 @@ export class Person {
     });
   }
 
+  /** 画面と同じに、ID を付けて登録する */
+  async post(fields: object): Promise<Response> {
+    return this.send('POST', '', { id: crypto.randomUUID(), ...fields });
+  }
+
   async create(fields: object = {}): Promise<Work> {
-    const response = await this.send('POST', '', { name: 'くま', ...fields });
+    const response = await this.post({ name: 'くま', ...fields });
     return workSchema.parse(await response.json());
   }
 

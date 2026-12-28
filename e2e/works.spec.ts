@@ -16,12 +16,24 @@ test('登録 → 一覧 → 編集 → 削除', async ({ page }) => {
   await button('登録する').click();
   await expect(page.getByRole('alert')).toHaveText('名前を入れてください。');
   await page.getByLabel('名前', { exact: true }).fill('くまのあみぐるみ');
+  // 保存は済んだのに、応答が届かなかった
+  await page.route(
+    '**/api/works',
+    async (route) => {
+      await route.fetch();
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await button('登録する').click();
+  await expect(page.getByRole('alert')).toContainText('つながりませんでした');
   await button('登録する').click();
   await expect(title('くまのあみぐるみ')).toBeVisible();
 
   // 登録した画面から戻ると、登録の画面ではなく一覧に出る
   await button('戻る').click();
   const card = page.getByRole('listitem').filter({ hasText: 'くまのあみぐるみ' });
+  await expect(card).toHaveCount(1);
   await expect(card).toContainText('編み図案待ち');
   await card.getByRole('link').click();
 
@@ -56,5 +68,6 @@ test('登録 → 一覧 → 編集 → 削除', async ({ page }) => {
   await button('作品を削除').click();
   await button('削除する').click();
   await expect(page.getByText('まだ作品がありません')).toBeVisible();
-  expect(errors).toEqual([]);
+  // 途中で切った通信の 1 件だけ
+  expect(errors).toEqual([expect.stringContaining('ERR_FAILED')]);
 });

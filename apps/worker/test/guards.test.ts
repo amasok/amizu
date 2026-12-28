@@ -53,7 +53,7 @@ describe('書き込みの Origin', () => {
 describe('本文', () => {
   it('JSON でない種類と、読めない JSON を断る', async () => {
     const a = new Server().person('a@example.com');
-    const form = await a.send('POST', '', '{"name":"x"}', { 'Content-Type': 'text/plain' });
+    const form = await a.send('POST', '', '{}', { 'Content-Type': 'text/plain' });
     expect(await outcome(form)).toEqual([415, 'unsupported_media_type']);
     for (const body of ['', '{', 'null', '[]', '{}']) {
       expect(await outcome(await a.send('POST', '', body))).toEqual([400, 'invalid_request']);
@@ -96,7 +96,7 @@ describe('本文', () => {
       gauge: { stitchMm: 100.123456, roundMm: 100.123456 },
       target: { size, yarns },
     };
-    const response = await new Server().person('a@example.com').send('POST', '', fields);
+    const response = await new Server().person('a@example.com').post(fields);
     expect(response.status).toBe(201);
     expect(workSchema.parse(await response.json())).toMatchObject(fields);
   });

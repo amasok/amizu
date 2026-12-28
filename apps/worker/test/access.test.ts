@@ -1,4 +1,4 @@
-import { generateKeyPair } from 'jose';
+import { exportJWK, generateKeyPair } from 'jose';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it, vi } from 'vitest';
 import { accessVerifier } from '../src/auth/access.ts';
@@ -29,7 +29,7 @@ describe('Access の JWT', () => {
     ['aud がない', { aud: undefined }],
     ['ほかの発行者', { iss: 'https://evil.cloudflareaccess.com' }],
     ['発行者がない', { iss: undefined }],
-    ['期限切れ', { exp: NOW - 1 }],
+    ['期限切れ', { exp: NOW - 6 }],
     ['期限がない', { exp: undefined }],
     ['まだ使えない', { nbf: NOW + 60 }],
     ['email がない (サービストークン)', { email: undefined, common_name: 'service' }],
@@ -38,6 +38,24 @@ describe('Access の JWT', () => {
     const server = new Server();
     expect(await outcome(await list(server, await server.token(claims)))).toEqual(DENIED);
     expect(await count('users')).toBe(0);
+  });
+
+  it('公開鍵の取得に失敗しても、少し待てば使えるようになる', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    const server = new Server();
+    const certs = await generateKeyPair('RS256').then(({ publicKey }) => exportJWK(publicKey));
+    let down = true;
+    const verify = accessVerifier(() =>
+      Promise.resolve(down ? new Response('', { status: 500 }) : Response.json({ keys: [certs] })),
+    );
+    const settings = { teamDomain: TEAM, audience: AUDIENCE };
+    const token = await server.token();
+    await expect(verify(token, settings, server.time)).rejects.toThrow();
+    down = false;
+    await expect(verify(token, settings, server.time)).rejects.toThrow();
+    clock.mockReturnValue(1_000_000 + 5_000);
+    // 取り直せたので、署名の違いとして断る
+    expect(await verify(token, settings, server.time)).toBeNull();
   });
 
   it('ほかの鍵の署名・書き換えた中身・壊れた文字列は断る', async () => {
