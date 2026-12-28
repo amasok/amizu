@@ -3,19 +3,19 @@ import { ConnectAgent } from './connect-agent.tsx';
 import { Header, Link } from './parts.tsx';
 import { usePath } from './path.ts';
 import { PhotoViewer } from './photo-viewer.tsx';
-import { PrintPage } from './print.tsx';
 import { Settings, SettingsPasskey } from './settings.tsx';
 import { SignInGate } from './sign-in-gate.tsx';
 import { Versions } from './versions.tsx';
 import { WorkDetail } from './work-detail.tsx';
 import { EditWork, NewWork } from './work-form.tsx';
 import { WorkList } from './work-list.tsx';
+import { loadPrint, loadSolid, WithModule } from './with-module.tsx';
 
 const NEW = /^\/works\/new(\/details)?$/;
 const WORK = /^\/works\/([0-9a-f-]+)(?:\/(edit)(\/details)?|\/photos\/([0-9a-f-]+))?$/;
 /** 作品の編み図。`versions/<番号>` は、その版だけを見る */
 const PATTERN =
-  /^\/works\/([0-9a-f-]+)\/(?:(pattern)|(versions)|(?:versions\/([1-9][0-9]{0,5})(?:\/(materials|print))?)|(materials|print))$/;
+  /^\/works\/([0-9a-f-]+)\/(?:(pattern)|(versions)|(?:versions\/([1-9][0-9]{0,5})(?:\/(3d|compare|materials|print))?)|(3d|compare|materials|print))$/;
 
 export const App = () => (
   <SignInGate>
@@ -44,8 +44,28 @@ function Page() {
     if (versions) return <Versions key={workId} id={workId} />;
     const page = itsPage ?? latestPage;
     if (page === 'materials') return <MaterialsPage key={path} id={workId} number={shown} />;
-    if (page === 'print') return <PrintPage key={path} id={workId} number={shown} />;
-    return <WorkDetail key={workId} id={workId} tab="pattern" number={shown} />;
+    if (page === 'print') {
+      return (
+        <WithModule load={loadPrint} page={{ title: '印刷', back: `/works/${workId}/pattern` }}>
+          {({ PrintPage }) => <PrintPage key={path} id={workId} number={shown} />}
+        </WithModule>
+      );
+    }
+    if (page === 'compare') {
+      return (
+        <WithModule load={loadSolid} page={{ title: '見比べる', back: `/works/${workId}` }}>
+          {({ ComparePage }) => <ComparePage key={path} id={workId} number={shown} />}
+        </WithModule>
+      );
+    }
+    return (
+      <WorkDetail
+        key={workId}
+        id={workId}
+        tab={page === '3d' ? 'solid' : 'pattern'}
+        number={shown}
+      />
+    );
   }
   return (
     <>

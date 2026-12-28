@@ -8,26 +8,38 @@ import {
   type RoundGroup,
   summarizeMaterials,
 } from '@amizu/pattern';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { PartChart } from './chart-view.tsx';
 import { Icon } from './icons.tsx';
-import { Alert, Link, LoadFailed, Loading } from './parts.tsx';
-import { loadPattern, patternKey } from './pattern-data.ts';
+import { Alert, Link } from './parts.tsx';
+import type { LoadedPattern } from './pattern-data.ts';
 import { MODES, stripOf, STUFFINGS } from './pattern-text.ts';
 import { Legend, StitchMark } from './stitch-mark.tsx';
-import { useLoaded } from './use-loaded.ts';
+import { loadSolid, WithModule } from './with-module.tsx';
 
 /** 版の画面のパス。いちばん新しい版は、番号を付けない */
 export const patternBase = (workId: string, number: number, latest: number) =>
   number === latest ? `/works/${workId}` : `/works/${workId}/versions/${String(number)}`;
 
-/** 1 つの版の編み図 (表か記号図)。版が変わるときは、`key` を付けて作り直す */
-export function PatternView(props: { workId: string; number: number; latest: number }) {
-  const { workId, number, latest } = props;
-  const { result, retry } = useLoaded(loadPattern, patternKey(workId, number));
-  if (result.state === 'loading') return <Loading />;
-  if (result.state === 'failed') return <LoadFailed message={result.message} retry={retry} />;
-  const { version, pattern } = result.value;
+/** 見ている部品と、その表し方。3D から、同じ部品の表や記号図に移れるように、画面の上で持つ */
+export interface PatternPlace {
+  /** 部品の ID。null か、この版にない部品なら、初めの部品 */
+  part: string | null;
+  view: 'table' | 'chart' | 'solid';
+}
+const VIEWS = { table: '表', chart: '記号図', solid: '立体' } as const;
+
+/** 1 つの版の編み図 (表・記号図・立体の記号図) */
+export function PatternView(props: {
+  workId: string;
+  loaded: LoadedPattern;
+  latest: number;
+  place: PatternPlace;
+  onPlace: (place: PatternPlace) => void;
+}) {
+  const { workId, latest, place, onPlace } = props;
+  const { version, pattern } = props.loaded;
+  const { number } = version;
   const isOld = number !== latest;
   const base = patternBase(workId, number, latest);
   const materials = (
@@ -64,7 +76,13 @@ export function PatternView(props: { workId: string; number: number; latest: num
               {materials}
             </>
           )}
-          <Rounds pattern={pattern} workId={workId} number={number} />
+          <Rounds
+            pattern={pattern}
+            workId={workId}
+            number={number}
+            place={place}
+            onPlace={onPlace}
+          />
           {!confirmed && (
             <div className="pane-footer">
               {materials}
@@ -86,41 +104,46 @@ export const Unreadable = () => (
   </Alert>
 );
 
-function Rounds(props: { pattern: Pattern; workId: string; number: number }) {
-  const { pattern } = props;
-  const [index, setIndex] = useState(0);
-  const [view, setView] = useState<'table' | 'chart'>('table');
+function Rounds(props: {
+  pattern: Pattern;
+  workId: string;
+  number: number;
+  place: PatternPlace;
+  onPlace: (place: PatternPlace) => void;
+}) {
+  const { pattern, place, onPlace } = props;
+  const { view } = place;
   const counts = useMemo(
     () => new Map(summarizeMaterials(pattern).parts.map(({ id, count }) => [id, count])),
     [pattern],
   );
-  const part = pattern.parts[index];
+  const part = pattern.parts.find(({ id }) => id === place.part) ?? pattern.parts[0];
   if (!part) return null;
   const countOf = ({ id }: Part) => counts.get(id) ?? 1;
   return (
     <>
       <div className="view-switch" role="group" aria-label="表し方">
-        {(['table', 'chart'] as const).map((one) => (
+        {(['table', 'chart', 'solid'] as const).map((one) => (
           <button
             key={one}
             type="button"
             aria-pressed={one === view}
             onClick={() => {
-              setView(one);
+              onPlace({ ...place, view: one });
             }}
           >
-            {one === 'table' ? '表' : '記号図'}
+            {VIEWS[one]}
           </button>
         ))}
       </div>
       <div className="part-tabs" role="group" aria-label="部品">
-        {pattern.parts.map((one, i) => (
+        {pattern.parts.map((one) => (
           <button
             key={one.id}
             type="button"
-            aria-pressed={i === index}
+            aria-pressed={one === part}
             onClick={() => {
-              setIndex(i);
+              onPlace({ ...place, part: one.id });
             }}
           >
             {one.name}
@@ -144,8 +167,12 @@ function Rounds(props: { pattern: Pattern; workId: string; number: number }) {
       </div>
       {view === 'table' ? (
         <PartTable key={part.id} pattern={pattern} part={part} />
-      ) : (
+      ) : view === 'chart' ? (
         <PartChart key={part.id} pattern={pattern} part={part} />
+      ) : (
+        <WithModule load={loadSolid}>
+          {({ PartSolid }) => <PartSolid key={part.id} pattern={pattern} part={part} />}
+        </WithModule>
       )}
     </>
   );

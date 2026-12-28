@@ -49,7 +49,7 @@ export type PartShape =
   (Common & { form: 'tube'; rings: Ring[] }) | (Common & { form: 'sheet'; rows: Row[] });
 
 /** 断面を一回りする長さに対する位置 `u` の点と、外の向き。u = 0 は x の端で、正面 (z)、x の反対の端の順に回る */
-const around = ({ radius, straight }: Ring, u: number) => {
+export const ringPoint = ({ radius, straight }: Ring, u: number) => {
   const half = straight / 2;
   const arc = Math.PI * radius;
   let left = (u - Math.floor(u)) * 2 * (straight + arc);
@@ -75,8 +75,8 @@ export const rowPoint = ({ y, width, shift, sweep }: Row, u: number): Vec3 =>
 type Spot = { base: Vec3; up: Vec3; out: Vec3; width: number; length: number };
 
 const spotOnRings = (below: Ring, above: Ring, u: number, count: number): Spot => {
-  const a = around(below, u);
-  const b = around(above, u);
+  const a = ringPoint(below, u);
+  const b = ringPoint(above, u);
   const out = b.out;
   const spread = (b.x - a.x) * out[0] + (b.z - a.z) * out[2];
   const rise = above.y - below.y;
@@ -91,12 +91,13 @@ const spotOnRings = (below: Ring, above: Ring, u: number, count: number): Spot =
     length,
   };
 };
-const spotOnRows = (below: Row, above: Row, u: number, count: number): Spot => {
+const spotOnRows = (below: Row, above: Row, u: number, count: number, thickness: number): Spot => {
   const a = rowPoint(below, u);
   const b = rowPoint(above, u);
   const angle = u * above.sweep;
   return {
-    base: [above.sweep === 0 ? b[0] : a[0], a[1], 0],
+    // 輪郭と同じに、厚みの真ん中を z = 0 にする
+    base: [above.sweep === 0 ? b[0] : a[0], a[1], thickness / 2],
     up: [Math.sin(angle), Math.cos(angle), 0],
     out: [0, 0, 1],
     width: above.width / count,
@@ -121,6 +122,9 @@ const changesOf = (stitches: readonly ExpandedStitch[]): number[] => {
 };
 
 type RoundStitches = readonly { stitches: readonly ExpandedStitch[] }[];
+
+/** 断面を一回りする長さに対する、段の編み始めの位置。わは背中側、鎖は端から編み始める */
+export const seamOf = ({ start }: Part) => (start.type === 'chain' ? 0 : 0.75);
 
 const placeStitches = (
   rounds: RoundStitches,
@@ -155,7 +159,7 @@ const placeStitches = (
         const [below, above] = [lines.rows[index], lines.rows[index + 1]];
         // 表から見て、奇数段は右から左へ、偶数段は左から右へ編む
         const u = index % 2 === 0 ? 0.5 - part : part - 0.5;
-        if (below && above) spot = spotOnRows(below, above, u, total);
+        if (below && above) spot = spotOnRows(below, above, u, total, thickness);
       }
       if (spot === undefined) return;
       const { base, up, out, width, length } = spot;
@@ -285,17 +289,10 @@ export const shapePart = (
     ...common,
     ...lines,
     size: { height: 0, width: 0, depth: 0 },
-    // わは背中側、鎖は端から編み始める
     stitches:
       expanded === null
         ? null
-        : placeStitches(
-            expanded.rounds,
-            lines,
-            part.start.type === 'chain' ? 0 : 0.75,
-            pattern,
-            thickness,
-          ),
+        : placeStitches(expanded.rounds, lines, seamOf(part), pattern, thickness),
   };
   const [width, height, depth] = (
     [

@@ -7,19 +7,21 @@ import { PHOTO_VIEWS, SOURCE_KINDS, VISIBILITIES } from './labels.ts';
 import { Alert, Header, Link, LoadFailed, Loading } from './parts.tsx';
 import { goTo } from './path.ts';
 import { momentText } from './pattern-text.ts';
-import { patternBase, PatternView } from './pattern-view.tsx';
+import { loadPattern, type LoadedPattern, patternKey } from './pattern-data.ts';
+import { patternBase, type PatternPlace, PatternView, Unreadable } from './pattern-view.tsx';
 import { Sheet } from './sheet.tsx';
 import { useCopy } from './use-copy.ts';
 import { useLoaded } from './use-loaded.ts';
 import { useMounted } from './use-mounted.ts';
 import { useWide } from './use-wide.ts';
 import { StatusBadge } from './work-list.tsx';
+import { loadSolid, WithModule } from './with-module.tsx';
 import { gaugeText, sizeText } from './work-text.ts';
 
-type Tab = 'work' | 'pattern';
+type Tab = 'work' | 'pattern' | 'solid';
 
 /**
- * 作品と、その編み図。広い画面では 2 つを並べ、狭い画面ではタブで切り替える
+ * 作品と、その編み図と立体。広い画面では並べ、狭い画面ではタブで切り替える
  * @param number 見る版。省くと、いちばん新しい版
  */
 export function WorkDetail(props: { id: string; tab: Tab; number?: number | undefined }) {
@@ -27,6 +29,7 @@ export function WorkDetail(props: { id: string; tab: Tab; number?: number | unde
   const { result, retry, setValue } = useLoaded(getWork, id);
   const [open, setOpen] = useState<'menu' | 'confirm' | null>(null);
   const [now] = useState(Date.now);
+  const [place, setPlace] = useState<PatternPlace>({ part: null, view: 'table' });
   const isWide = useWide();
   if (result.state !== 'ready') {
     return (
@@ -47,6 +50,10 @@ export function WorkDetail(props: { id: string; tab: Tab; number?: number | unde
   const shown = props.number ?? latest?.number;
   /** 前の版を見ている間は、見ていない最新の版を確定させない */
   const canConfirm = work.status === 'reviewing' && shown === latest?.number;
+  const base =
+    latest && shown !== undefined ? patternBase(id, shown, latest.number) : `/works/${id}`;
+  const pathOfPattern = shown === latest?.number ? `${base}/pattern` : base;
+  const hasPhotos = work.photos.length > 0;
   const close = () => {
     setOpen(null);
   };
@@ -60,17 +67,28 @@ export function WorkDetail(props: { id: string; tab: Tab; number?: number | unde
       <Photos work={work} />
       <div className="status">
         {(!latest || !isWide) && <StatusBadge status={work.status} />}
-        {canConfirm && <span>編み図を確かめて、よければ確定できます</span>}
+        {canConfirm && (
+          <span>{hasPhotos ? '見比べて' : '編み図を確かめて'}、よければ確定できます</span>
+        )}
       </div>
       {work.status === 'waiting' && <AskAgent name={work.name} />}
       {latest && (
         <div className="columns">
-          {!isWide && (
-            <Link to={`/works/${id}/pattern`} replace className="button secondary">
-              編み図を見る
+          {hasPhotos && (isWide || canConfirm) ? (
+            <Link
+              to={`${base}/compare`}
+              className={isWide && canConfirm ? 'button secondary' : 'button'}
+            >
+              写真と見比べる
             </Link>
+          ) : (
+            !isWide && (
+              <Link to={pathOfPattern} replace className="button secondary">
+                編み図を見る
+              </Link>
+            )
           )}
-          {canConfirm && (
+          {canConfirm && (isWide || !hasPhotos) && (
             <button
               type="button"
               className="button"
@@ -86,9 +104,27 @@ export function WorkDetail(props: { id: string; tab: Tab; number?: number | unde
       <Facts work={work} />
     </>
   );
-  const showPattern = (number: number, newest: number) => (
-    <PatternView key={number} workId={id} number={number} latest={newest} />
+  const showPattern = (loaded: LoadedPattern, newest: number) => (
+    <PatternView workId={id} loaded={loaded} latest={newest} place={place} onPlace={setPlace} />
   );
+  const showSolid = ({ pattern }: LoadedPattern) =>
+    pattern ? (
+      <WithModule load={loadSolid}>
+        {({ SolidPane }) => (
+          <SolidPane
+            work={work}
+            pattern={pattern}
+            compareTo={hasPhotos && !isWide ? `${base}/compare` : null}
+            onOpen={(part, view) => {
+              setPlace({ part, view });
+              if (!isWide) goTo(pathOfPattern, { replace: true });
+            }}
+          />
+        )}
+      </WithModule>
+    ) : (
+      <Unreadable />
+    );
   return (
     <>
       <Header title={work.name} note={noteOf(work, props.number, now)} back="/">
@@ -99,10 +135,7 @@ export function WorkDetail(props: { id: string; tab: Tab; number?: number | unde
               <Icon name="clock" />
               版の履歴
             </Link>
-            <Link
-              to={`${patternBase(id, props.number ?? latest.number, latest.number)}/print`}
-              className="version-link"
-            >
+            <Link to={`${base}/print`} className="version-link">
               <Icon name="print" />
               印刷
             </Link>
@@ -124,12 +157,32 @@ export function WorkDetail(props: { id: string; tab: Tab; number?: number | unde
       ) : isWide ? (
         <main className="panes">
           <div>{showWork()}</div>
-          <div>{showPattern(shown, latest.number)}</div>
+          <WithPattern key={shown} workId={id} number={shown}>
+            {(loaded) => (
+              <>
+                {loaded.pattern && <div className="solid-pane">{showSolid(loaded)}</div>}
+                <div>{showPattern(loaded, latest.number)}</div>
+              </>
+            )}
+          </WithPattern>
         </main>
       ) : (
         <>
-          <Tabs id={id} tab={tab} />
-          <main>{tab === 'work' ? showWork() : showPattern(shown, latest.number)}</main>
+          <Tabs
+            tab={tab}
+            paths={{ work: `/works/${id}`, pattern: pathOfPattern, solid: `${base}/3d` }}
+          />
+          <main className={tab === 'solid' ? 'solid-pane' : undefined}>
+            {tab === 'work' ? (
+              showWork()
+            ) : (
+              <WithPattern key={shown} workId={id} number={shown}>
+                {(loaded) =>
+                  tab === 'solid' ? showSolid(loaded) : showPattern(loaded, latest.number)
+                }
+              </WithPattern>
+            )}
+          </main>
         </>
       )}
       {open === 'menu' && <Menu work={work} onChange={setValue} onClose={close} />}
@@ -158,16 +211,32 @@ function noteOf({ latestVersion, ...work }: Work, number: number | undefined, no
 }
 
 /** 戻るボタンで一覧に出られるように、行き来を履歴に残さない */
-const Tabs = ({ id, tab }: { id: string; tab: Tab }) => (
+const Tabs = ({ tab, paths }: { tab: Tab; paths: Record<Tab, string> }) => (
   <nav className="tabs" aria-label="作品の中">
-    <Link to={`/works/${id}`} replace current={tab === 'work'}>
-      作品
-    </Link>
-    <Link to={`/works/${id}/pattern`} replace current={tab === 'pattern'}>
-      編み図
-    </Link>
+    {TABS.map(([one, name]) => (
+      <Link key={one} to={paths[one]} replace current={tab === one}>
+        {name}
+      </Link>
+    ))}
   </nav>
 );
+const TABS = [
+  ['work', '作品'],
+  ['pattern', '編み図'],
+  ['solid', '3D'],
+] as const;
+
+/** 1 つの版を読む。編み図と立体で分け合う */
+function WithPattern(props: {
+  workId: string;
+  number: number;
+  children: (loaded: LoadedPattern) => ReactNode;
+}) {
+  const { result, retry } = useLoaded(loadPattern, patternKey(props.workId, props.number));
+  if (result.state === 'loading') return <Loading />;
+  if (result.state === 'failed') return <LoadFailed message={result.message} retry={retry} />;
+  return props.children(result.value);
+}
 
 /** 初めの 2 枚だけを大きく見せる。残りは、写真を見る画面で */
 function Photos({ work: { id, photos } }: { work: Work }) {
