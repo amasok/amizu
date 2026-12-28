@@ -26,7 +26,9 @@ export const TextField = (
 );
 
 /** 長さ (mm) の欄。全角の数字も打てるように、type="number" にしない */
-export const NumberField = (props: FieldProps<string> & { label: string }) => (
+export const NumberField = (
+  props: FieldProps<string> & { label: string; describedBy?: string },
+) => (
   <label className="field">
     {props.label}
     <span className="with-unit">
@@ -36,6 +38,7 @@ export const NumberField = (props: FieldProps<string> & { label: string }) => (
         autoComplete="off"
         value={props.value}
         maxLength={10}
+        aria-describedby={props.describedBy}
         onChange={(event) => {
           props.onChange(event.target.value);
         }}
@@ -90,6 +93,7 @@ export function HintFields(props: {
         <NumberField
           label={HEIGHT_LABELS[values.sourceKind]}
           value={values[size].heightMm}
+          describedBy="hints-example"
           onChange={(heightMm) => {
             set(size)({ ...values[size], heightMm });
           }}
@@ -111,7 +115,7 @@ export function HintFields(props: {
           onChange={set('hookSize')}
         />
       </div>
-      <small id="hints-example">例: 糸の太さは「合太」、かぎ針は「4/0 号」</small>
+      <small id="hints-example">例: 12 cm なら「120」、糸は「合太」、針は「4/0 号」</small>
       <label className="field">
         メモ（編み方でわかっていること）
         <textarea
