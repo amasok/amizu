@@ -1,12 +1,12 @@
 import type { Passkey } from '@amizu/contract';
 
 /** 0 時からの日数。端末の時刻で数える */
-const dayOf = (time: number) => {
+export const dayOf = (time: number) => {
   const date = new Date(time);
   return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / (24 * 60 * 60 * 1000);
 };
 
-function dateText(time: number, now: number): string {
+export function dateText(time: number, now: number): string {
   const date = new Date(time);
   const day = `${String(date.getMonth() + 1)} 月 ${String(date.getDate())} 日`;
   const year = date.getFullYear();
