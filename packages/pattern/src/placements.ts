@@ -72,13 +72,13 @@ export const describePlacements = (
   placements: readonly Placement[],
 ): string[] => {
   const names = new Map(pattern.parts.map(({ id, name }) => [id, name]));
-  const groups = Map.groupBy(placements, ({ to, round, note }) =>
-    JSON.stringify([to, round, note]),
+  const groups = Map.groupBy(placements, ({ to, round, note, attach }) =>
+    JSON.stringify([to, round, note, attach === 'start']),
   );
   return [...groups.values()].flatMap((group) => {
     const [first] = group;
     if (first === undefined) return [];
-    const { to, round, note } = first;
+    const { to, round, note, attach } = first;
     const rest = [...group];
     const turns: string[] = [];
     for (let one = rest.shift(); one !== undefined; one = rest.shift()) {
@@ -93,6 +93,9 @@ export const describePlacements = (
       turns.push(at + tiltText(tilt));
     }
     const where = `${names.get(to) ?? to}の ${String(round)} 段目、${turns.join('・')}`;
-    return note === '' ? where : `${where}（${note}）`;
+    const extra = [attach === 'start' ? '編み始めの側を付ける' : '', note]
+      .filter(Boolean)
+      .join('。');
+    return extra === '' ? where : `${where}（${extra}）`;
   });
 };

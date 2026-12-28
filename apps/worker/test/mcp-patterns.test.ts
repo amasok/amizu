@@ -242,6 +242,21 @@ describe('変更', () => {
     expect((await get({ version: 1 })).pattern.accessories).toHaveLength(2);
   });
 
+  it('土台の上下と、付ける端を書ける。付属品には書けない', async () => {
+    const ear = { to: 'head', round: 3, angle: 40, attach: 'start' };
+    expect(
+      await edit(1, [
+        { action: 'update_part', part: 'body', set: { top: 'start' } },
+        { action: 'update_part', part: 'ear', set: { placements: [ear] } },
+      ]),
+    ).toMatchObject({ saved: true });
+    expect(await partOf('body')).toMatchObject({ top: 'start' });
+    expect((await partOf('ear'))?.placements).toMatchObject([ear]);
+    const eye = { ...bear.accessories?.[0], placements: [ear] };
+    const { issues } = errorOf(await edit(2, [{ action: 'replace_accessory', value: eye }]));
+    expect(issues?.map(({ code }) => code)).toEqual(['unknown_key']);
+  });
+
   it('段を、置き換える・差し込む・消す。番号は、前の変更を当てた後のもの', async () => {
     await edit(1, [
       { action: 'remove_rounds', part: 'arm', from: 8, to: 9 },

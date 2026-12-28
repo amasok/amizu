@@ -109,14 +109,15 @@ const lean = (normal: Vec3, upward: Vec3, degrees: number) => {
   return normalize(add(scale(normal, Math.cos(angle)), scale(upward, Math.sin(angle))), normal);
 };
 
-/** 編み終わりを相手に付け、編み始めを `outward` へ向ける。正面は、なるべく作品の正面にそろえる */
-const facing = (outward: Vec3): { basis: Basis; side: 1 | -1 } => {
+/** `attach` の端を相手に付け、もう一方を `outward` へ向ける。正面は、なるべく作品の正面にそろえる */
+const facing = (outward: Vec3, attach: End): { basis: Basis; side: 1 | -1 } => {
   const front =
     Math.abs(outward[2]) > 0.7 ? perpendicular(Y, outward, Y) : perpendicular(Z, outward, Z);
-  const y = scale(outward, -1);
+  const y = scale(outward, attach === 'start' ? 1 : -1);
   const basis = { x: cross(y, front), y, z: front };
-  // 作品を正面から見た右を正にする。真横に向く部品は、編み始めを上にして見た右を正にする
-  return { basis, side: cross(outward, front)[0] < -0.3 ? 1 : -1 };
+  // 作品を正面から見た右を正にする。真横に向く部品は、外の端を上にして見た右を正にする
+  const mirrored = cross(outward, front)[0] < -0.3;
+  return { basis, side: mirrored === (attach === 'finish') ? 1 : -1 };
 };
 
 const RIM_SAMPLES = 16;
@@ -138,8 +139,11 @@ const gapUnder = (parent: PartShape, points: readonly Vec3[], inward: Vec3, limi
 
 const radiusOf = (shape: PartShape) =>
   shape.form === 'tube' ? Math.max(0, ...shape.rings.map(meanRadius)) : 0;
-const heightOf = (shape: PartShape) =>
-  (shape.form === 'tube' ? shape.rings.at(-1)?.y : shape.rows.at(-1)?.y) ?? 0;
+const linesOf = (shape: PartShape) => (shape.form === 'tube' ? shape.rings : shape.rows);
+const heightOf = (shape: PartShape) => linesOf(shape).at(-1)?.y ?? 0;
+/** `attach` の端が、相手へ `depth` 沈むときの、付ける点から部品の原点までの距離。外へ向かって正 */
+const originFrom = (shape: PartShape, attach: End, depth: number) =>
+  attach === 'start' ? -((linesOf(shape)[0]?.y ?? 0) + depth) : heightOf(shape) - depth;
 /** 閉じた端は、いちばん太い所のこの割合の太さまで、相手に縫い付けるとみなす */
 const SEWN = 0.4;
 
@@ -151,13 +155,14 @@ const joinEnds = (
   placement: Placement,
   frame: Frame,
 ): Joint => {
+  const { attach = 'finish' } = placement;
   const [wide, wideChild] = [radiusOf(parent), radiusOf(child)];
   const rim = (rings: typeof parent.rings, at: End) => levelFrom(rings, at, 0).ring;
   // 太さがほとんど変わらない筒を、いちばん太い所まで沈めないように、少し細い所で止める
   const contact = Math.min(
     Math.max(
       meanRadius(rim(parent.rings, end)),
-      meanRadius(rim(child.rings, 'finish')),
+      meanRadius(rim(child.rings, attach)),
       SEWN * Math.min(wide, wideChild),
       // 端より手前の段なら、その段まで重ねる
       meanRadius(parent.rings[placement.round] ?? rim(parent.rings, end)),
@@ -167,7 +172,7 @@ const joinEnds = (
   );
   const depth = Math.min(
     levelFrom(parent.rings, end, contact).depth +
-      levelFrom(child.rings, 'finish', contact).depth +
+      levelFrom(child.rings, attach, contact).depth +
       // とじ合わせる分
       child.thickness,
     heightOf(child) / 2,
@@ -184,10 +189,10 @@ const joinEnds = (
     scale(lean(upward, scale(outward, -1), placement.tilt), dot(front, upward)),
     scale(across, dot(front, across)),
   );
-  const y = scale(direction, -1);
+  const y = scale(direction, attach === 'start' ? 1 : -1);
   const basis = { x: cross(y, z), y, z };
-  // 編み始めを相手と同じ向きにそろえた部品では同じ、逆さなら反対
-  const childSide = end === 'finish' ? (side === 1 ? -1 : 1) : side;
+  // 編み進む向きが相手と同じなら同じ、逆さなら反対
+  const childSide = end === attach ? (side === 1 ? -1 : 1) : side;
   const anchor = add(
     frame.position,
     toWorld(from, [0, end === 'finish' ? heightOf(parent) : 0, 0]),
@@ -195,7 +200,7 @@ const joinEnds = (
   return {
     anchor,
     frame: {
-      position: add(anchor, scale(direction, heightOf(child) - depth)),
+      position: add(anchor, scale(direction, originFrom(child, attach, depth))),
       basis,
       side: childSide,
     },
@@ -214,6 +219,7 @@ const joinSide = (
   frame: Frame,
 ): Joint => {
   const { basis: from } = frame;
+  const { attach = 'finish' } = placement;
   const local = contactAt(parent, placement.round, placement.angle, frame.side);
   const normal = toWorld(from, local.normal);
   const anchor = add(frame.position, toWorld(from, local.point));
@@ -225,15 +231,15 @@ const joinSide = (
     child.form === 'tube'
       ? levelFrom(
           child.rings,
-          'finish',
-          Math.max(meanRadius(levelFrom(child.rings, 'finish', 0).ring), SEWN * wide),
+          attach,
+          Math.max(meanRadius(levelFrom(child.rings, attach, 0).ring), SEWN * wide),
         )
       : { depth: 0, ring: null };
   const visible = Math.max(0, height - sewn.depth);
 
   const pose = (degrees: number): Frame => {
     const outward = lean(normal, upward, degrees);
-    const { basis, side } = facing(outward);
+    const { basis, side } = facing(outward, attach);
     const rim: Vec3[] = [];
     if (child.form === 'tube' && sewn.ring !== null) {
       const { radius, straight } = sewn.ring;
@@ -243,9 +249,9 @@ const joinSide = (
         rim.push([radius * x + (Math.sign(x) * straight) / 2, 0, radius * Math.sin(angle)]);
       }
     } else if (child.form === 'sheet') {
-      const last = child.rows.at(-1);
+      const row = child.rows.at(attach === 'start' ? 0 : -1);
       for (const u of [-0.5, -0.25, 0, 0.25, 0.5]) {
-        rim.push([(last?.shift ?? 0) + u * (last?.width ?? 0), 0, 0]);
+        rim.push([(row?.shift ?? 0) + u * (row?.width ?? 0), 0, 0]);
       }
     }
     const points = rim.map((point) => add(local.point, toLocal(from, toWorld(basis, point))));
@@ -259,7 +265,11 @@ const joinSide = (
     const limit = Math.min(1.2 * reach, 0.6 * visible);
     const gap = Math.min(gapUnder(parent, points, inward, limit), visible - child.thickness / 2);
     const base = add(anchor, scale(normal, -gap));
-    return { position: add(base, scale(outward, visible)), basis, side };
+    return {
+      position: add(base, scale(outward, originFrom(child, attach, sewn.depth))),
+      basis,
+      side,
+    };
   };
 
   /** 先の半分が、相手に食い込まないか */
@@ -268,7 +278,7 @@ const joinSide = (
     // 相手に近い側
     const near = perpendicular(scale(normal, -1), basis.y, basis.x);
     return child.rings.every(({ y, radius, straight }) => {
-      if (y > height / 2) return true;
+      if (attach === 'start' ? y < height / 2 : y > height / 2) return true;
       const reach = radius + (Math.abs(dot(near, basis.x)) * straight) / 2;
       const point = add(add(position, scale(basis.y, y)), scale(near, reach));
       return !contains(parent, toLocal(from, subtract(point, frame.position)));
@@ -329,8 +339,15 @@ const sharedEnd = (
   return Math.abs(along) < 0.5 ? null : along > 0 ? 'finish' : 'start';
 };
 
-/** 立てると真横からしか見えない平らな円は、表を正面に向ける */
-const rootFrame = (shape: PartShape): Frame => {
+/**
+ * 土台の向き。`top` を省いた平らな円は、立てると真横からしか見えないので、表を正面に向ける。
+ * 編み始めを上にするときは、正面を保ったまま上下を返すので、部品の x は見る人の左を向く
+ */
+const rootFrame = (shape: PartShape, { top }: Part): Frame => {
+  if (top === 'start') {
+    const basis = { x: scale(X, -1), y: scale(Y, -1), z: Z };
+    return { position: [0, 0, 0], basis, side: -1 };
+  }
   const { height, width } = shape.size;
   const plate = shape.form === 'tube' && height < width / 4;
   return {
@@ -369,8 +386,8 @@ const sizeOf = ({ min, max }: Box): Size => ({
 const volumeOf = ({ width, height, depth }: Size) => width * height * depth;
 
 /**
- * 部品と付属品を組み立てる。土台は、どこにも付けない部品で、編み始めを下にして立てる。
- * 付ける部品は、編み終わりの端を相手の面に付け、編み始めを外へ向ける。
+ * 部品と付属品を組み立てる。土台は、どこにも付けない部品で、`top` の端を上にして立てる。
+ * 付ける部品は、`attach` の端を相手の面に付け、もう一方を外へ向ける。どちらも、省くと編み終わり。
  * 座標は mm。x が見る人から見て右、y が上、z が手前で、床の高さが 0。
  * `stitches: false` なら、目の数によらず輪郭だけを計算する。寸法は、どちらでも同じ
  */
@@ -420,7 +437,7 @@ export const assemblePattern = (
           ? joinEnds(parent, shape, end, at, owner.frame)
           : joinSide(parent, shape, part.stuffing !== 'firm', at, owner.frame);
     }
-    const frame = joint?.frame ?? rootFrame(shape);
+    const frame = joint?.frame ?? rootFrame(shape, part);
     const group = owner?.group ?? boxes.length;
     if (owner === undefined) boxes.push({ root: part.id, box: emptyBox() });
     const box = boxes[group]?.box;

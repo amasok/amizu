@@ -188,6 +188,47 @@ describe('参照のエラー', () => {
   });
 });
 
+describe('部品の向き', () => {
+  const [head, ...others] = bear.parts;
+  const [at] = head?.placements ?? [];
+  const withHead = (fields: object) => ({ ...bear, parts: [{ ...head, ...fields }, ...others] });
+
+  it('書いたまま残り、省いた欄は足さない', () => {
+    const headOf = (input: unknown) => {
+      const result = parsePattern(input);
+      return result.ok ? result.pattern.parts[0] : undefined;
+    };
+    const written = headOf(withHead({ top: 'start', placements: [{ ...at, attach: 'start' }] }));
+    expect(written).toMatchObject({ top: 'start', placements: [{ attach: 'start' }] });
+    const omitted = headOf(bear);
+    expect(omitted).toBeDefined();
+    expect(omitted).not.toHaveProperty('top');
+    expect(omitted?.placements[0]).not.toHaveProperty('attach');
+  });
+
+  it.each([
+    ['知らない top', withHead({ top: 'up' }), 'start / finish', 'invalid_shape'],
+    [
+      '知らない attach',
+      withHead({ placements: [{ ...at, attach: null }] }),
+      'start / finish',
+      'invalid_shape',
+    ],
+    [
+      '付属品の attach',
+      accessory({ placements: [{ to: 'head', round: 1, angle: 0, attach: 'start' }] }),
+      'attach',
+      'unknown_key',
+    ],
+    ['付属品の top', accessory({ top: 'start' }), 'top', 'unknown_key'],
+  ])('%s は断る', (_name, input, text, code) => {
+    const [issue, ...more] = issuesOf(input);
+    expect(more).toEqual([]);
+    expect(issue?.code).toBe(code);
+    expect(issue?.message).toContain(text);
+  });
+});
+
 describe('形のエラー', () => {
   it.each([
     ['知らないキー', { ...bear, extra: 1 }, 'extra', 'unknown_key'],

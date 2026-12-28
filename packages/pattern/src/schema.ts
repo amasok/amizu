@@ -83,8 +83,14 @@ export const placementSchema = z.strictObject({
   tilt: degrees.default(0),
   note,
 });
-export type Placement = z.infer<typeof placementSchema>;
-const placements = z.array(placementSchema).max(LIMITS.placements);
+/** 部品の端。編み始めか、編み終わり */
+const end = z.enum(['start', 'finish']);
+/** 部品の付け方。付属品には端がないので、`attach` は部品だけが持つ */
+export const partPlacementSchema = placementSchema.extend({
+  /** 相手に付ける端。もう一方の端が外を向く。省くと編み終わり (`finish`) */
+  attach: z.exactOptional(end),
+});
+export type Placement = z.infer<typeof partPlacementSchema>;
 
 export const roundSchema = z.strictObject({
   yarn: id,
@@ -104,8 +110,10 @@ const partSchema = z.strictObject({
   ]),
   mode: z.enum(['spiral', 'joined', 'flat']),
   stuffing: z.enum(['firm', 'light', 'none']),
+  /** 土台のときに上になる端。省くと編み終わり (`finish`)。相手に付ける部品では使わない */
+  top: z.exactOptional(end),
   rounds: z.array(roundSchema).min(1).max(LIMITS.rounds),
-  placements: placements.default([]),
+  placements: z.array(partPlacementSchema).max(LIMITS.placements).default([]),
 });
 export type Part = z.infer<typeof partSchema>;
 export const partShell = partSchema.extend({
@@ -121,7 +129,7 @@ const accessorySchema = z.strictObject({
   color: color.nullable().default(null),
   note,
   url: z.url().max(LIMITS.url).regex(HTTPS).nullable().default(null),
-  placements: placements.min(1),
+  placements: z.array(placementSchema).min(1).max(LIMITS.placements),
 });
 export type Accessory = z.infer<typeof accessorySchema>;
 export const accessoryShell = accessorySchema.extend({ placements: some(LIMITS.placements, 1) });

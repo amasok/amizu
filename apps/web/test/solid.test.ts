@@ -310,6 +310,18 @@ describe('立体の中身', () => {
     expect(pieces[0]).toMatchObject({ part: 'ear', anchor: null });
     expect(accessories).toEqual([]);
   });
+
+  it('部品だけの立体も、土台なら上下の指定に従い、付ける部品では使わない', () => {
+    const turned = (id: string) => {
+      const parts = BEAR.parts.map((part) => ({ ...part, top: 'start' as const }));
+      const alone = (from: Pattern) => assemblePattern(onlyPart(from, id)).pieces[0]?.quaternion;
+      return [alone(read({ ...BEAR, parts })), alone(BEAR)];
+    };
+    const [ear, plainEar] = turned('ear');
+    expect(ear).toEqual(plainEar);
+    const [body, plainBody] = turned('body');
+    expect(body).not.toEqual(plainBody);
+  });
 });
 
 describe('立体のまわりの文', () => {
