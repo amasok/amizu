@@ -1,4 +1,12 @@
-import type { PhotoView, SourceKind, Status, Target, Visibility, Yarn } from '@amizu/contract';
+import type {
+  Device,
+  PhotoView,
+  SourceKind,
+  Status,
+  Target,
+  Visibility,
+  Yarn,
+} from '@amizu/contract';
 import { integer, primaryKey, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 // 列の形だけを写す。制約は migrations/ が決める
@@ -53,3 +61,44 @@ export const photoStorage = sqliteTable('photo_storage', {
   id: integer().primaryKey(),
   bytes: integer().notNull(),
 });
+
+export const emailCodes = sqliteTable('email_codes', {
+  email: text().primaryKey(),
+  codeHmac: text('code_hmac').notNull(),
+  failures: integer().notNull(),
+  expiresAt: integer('expires_at').notNull(),
+});
+
+export const sessions = sqliteTable('sessions', {
+  tokenHash: text('token_hash').primaryKey(),
+  userId: text('user_id').notNull(),
+  startedAt: integer('started_at').notNull(),
+  usedAt: integer('used_at').notNull(),
+  expiresAt: integer('expires_at').notNull(),
+});
+
+export const passkeys = sqliteTable('passkeys', {
+  id: text().primaryKey(),
+  userId: text('user_id').notNull(),
+  publicKey: text('public_key').notNull(),
+  signCount: integer('sign_count').notNull(),
+  device: text().$type<Device>().notNull(),
+  createdAt: integer('created_at').notNull(),
+  lastUsedAt: integer('last_used_at'),
+});
+
+export const usedChallenges = sqliteTable('used_challenges', {
+  value: text().primaryKey(),
+  expiresAt: integer('expires_at').notNull(),
+});
+
+export const loginCounts = sqliteTable(
+  'login_counts',
+  {
+    name: text().notNull(),
+    period: text().notNull(),
+    amount: integer().notNull(),
+    expiresAt: integer('expires_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.name, table.period] })],
+);

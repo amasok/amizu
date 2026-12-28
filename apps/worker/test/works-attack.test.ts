@@ -1,9 +1,7 @@
 import { type Work, workSchema } from '@amizu/contract';
 import { env } from 'cloudflare:workers';
-import { exportJWK, generateKeyPair } from 'jose';
-import { describe, expect, it, vi } from 'vitest';
-import { createApp } from '../src/app/create-app.ts';
-import { count, edit, ORIGIN, outcome, type Person, Server } from './support/server.ts';
+import { describe, expect, it } from 'vitest';
+import { count, edit, outcome, type Person, Server } from './support/server.ts';
 
 /**
  * 書く行を数える直前に、1 回だけほかの要求を割り込ませる D1。
@@ -127,65 +125,6 @@ describe('メソッドとパスの変え方', () => {
       expect(await count('users')).toBe(0);
     },
   );
-});
-
-describe('公開鍵の取得', () => {
-  const app = (server: Server, answer: () => Promise<Response>) => {
-    const made = createApp(() => server.time, answer);
-    return async () => {
-      const headers = { 'Cf-Access-Jwt-Assertion': await server.token() };
-      return made.fetch(new Request(`${ORIGIN}/api/works`, { headers }), server.env);
-    };
-  };
-
-  it.each<[string, () => Promise<Response>]>([
-    ['つながらない', () => Promise.reject(new TypeError('offline'))],
-    ['429', () => Promise.resolve(new Response('', { status: 429 }))],
-    ['500', () => Promise.resolve(new Response('', { status: 500 }))],
-    ['移動', () => Promise.resolve(Response.redirect('https://evil.example.com/', 302))],
-    ['JSON でない', () => Promise.resolve(new Response('<html>'))],
-    ['鍵の形でない', () => Promise.resolve(Response.json({ keys: 'x' }))],
-    ['鍵がない', () => Promise.resolve(Response.json({ keys: [] }))],
-  ])('%s ときは、ログイン切れと分けて断り、要求のたびには取り直さない', async (_name, answer) => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const fetchKeys = vi.fn(answer);
-    const get = app(new Server(), fetchKeys);
-    for (let i = 0; i < 5; i++) {
-      expect(await outcome(await get())).toEqual([500, 'internal_error']);
-    }
-    expect(fetchKeys).toHaveBeenCalledOnce();
-    expect(await count('users')).toBe(0);
-  });
-
-  it('鍵が入れ替わったら、取り直した後は、古い署名を断る', async () => {
-    const server = new Server();
-    const next = await generateKeyPair('RS256');
-    const oldToken = await server.token();
-    const { publicKey, privateKey } = await generateKeyPair('RS256');
-    const jwks = async (key: Parameters<typeof exportJWK>[0], kid: string) => ({
-      keys: [{ ...(await exportJWK(key)), kid, alg: 'RS256' }],
-    });
-    let certs = await jwks(publicKey, 'key-1');
-    const made = createApp(
-      () => server.time,
-      () => Promise.resolve(Response.json(certs)),
-    );
-    const status = async (token: string) => {
-      const headers = { 'Cf-Access-Jwt-Assertion': token };
-      return (await made.fetch(new Request(`${ORIGIN}/api/works`, { headers }), server.env)).status;
-    };
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
-    const first = await server.token({}, { key: privateKey });
-    expect([await status(first), await status(oldToken)]).toEqual([200, 401]);
-    certs = await jwks(next.publicKey, 'key-2');
-    const second = await server.token(
-      {},
-      { key: next.privateKey, header: { alg: 'RS256', kid: 'key-2' } },
-    );
-    clock.mockReturnValue(1_000_000 + 31_000);
-    expect(await status(second)).toBe(200);
-    expect(await status(first)).toBe(401);
-  });
 });
 
 it.each([

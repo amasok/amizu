@@ -48,6 +48,12 @@ export const photosOf = (db: DrizzleD1Database, workId: string): Promise<Photo[]
     .where(and(eq(photos.workId, workId), stored))
     .orderBy(asc(photos.createdAt), photos.id);
 
+/** 数えている写真の合計 (バイト) */
+export async function usedBytes(d1: D1Database): Promise<number> {
+  const [storage] = await drizzle(d1).select({ bytes: photoStorage.bytes }).from(photoStorage);
+  return storage?.bytes ?? 0;
+}
+
 /** 署名付き URL の写真。だれかは確かめず、作品と写真が残っているかだけを見る */
 export async function photoBody(
   d1: D1Database,

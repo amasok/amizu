@@ -2,18 +2,24 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { users } from '../db/schema.ts';
 
-/** 利用者の ID を返す。初めての人なら行を作る。同時に来ても、メールアドレスの一意の制約で 1 行になる */
-export async function userIdOf(d1: D1Database, email: string, now: number): Promise<string> {
-  const db = drizzle(d1);
-  const find = async () =>
-    (await db.select({ id: users.id }).from(users).where(eq(users.email, email)))[0]?.id;
-  const known = await find();
-  if (known !== undefined) return known;
-  await db
+/** 利用者を足すときに書く行 (行と、メールアドレスの索引) */
+export const ROWS_TO_ADD_USER = 2;
+
+export async function findUserId(d1: D1Database, email: string): Promise<string | undefined> {
+  const found = await drizzle(d1)
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.email, email));
+  return found[0]?.id;
+}
+
+/** 初めての人の行を作り、ID を返す。同時に来ても、メールアドレスの一意の制約で 1 行になる */
+export async function addUser(d1: D1Database, email: string, now: number): Promise<string> {
+  await drizzle(d1)
     .insert(users)
     .values({ id: crypto.randomUUID(), email, createdAt: now })
     .onConflictDoNothing({ target: users.email });
-  const created = await find();
-  if (created === undefined) throw new Error('user_not_created');
-  return created;
+  const id = await findUserId(d1, email);
+  if (id === undefined) throw new Error('user_not_created');
+  return id;
 }

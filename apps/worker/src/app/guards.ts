@@ -19,7 +19,7 @@ const PHOTO_PATH = /^\/api\/works\/[^/]+\/photos\/[^/]+$/;
 const bodyOf = (c: Context) =>
   c.req.method === 'PUT' && PHOTO_PATH.test(c.req.path) ? PHOTO_BODY : JSON_BODY;
 
-/** Access の Cookie で通る書き込みは、自分の画面からの、決まった種類の本文だけを受け付ける */
+/** ログインの Cookie で通る書き込みは、自分の画面からの、決まった種類の本文だけを受け付ける */
 export const ownRequest = defineMiddleware<{ Bindings: Env }>(async (c, next) => {
   if (!['GET', 'HEAD'].includes(c.req.method)) {
     if (!isOwnOrigin(c.req.header('Origin'), new URL(c.req.url), c.env.APP_ENV)) {
@@ -36,6 +36,29 @@ export const limitBody = defineMiddleware((c, next) => bodyOf(c).limit(c, next))
 
 function tooLarge(c: Context) {
   return failure(c, 413, 'payload_too_large');
+}
+
+/** ログインを試せる回数の、接続元ごとの上限。Cloudflare の拠点ごとに数える、おおよその数 */
+export const limitRate = defineMiddleware<{ Bindings: Env }>(async (c, next) => {
+  const key = clientKey(c.req.header('CF-Connecting-IP'));
+  const { success } = await c.env.LOGIN_LIMITER.limit({ key });
+  return success ? next() : failure(c, 429, 'too_many_requests');
+});
+
+/** IPv6 は、1 つの契約に割り当てられる /64 をまとめて 1 つと数える */
+export function clientKey(ip: string | undefined): string {
+  if (!ip?.includes(':')) return ip ?? 'unknown';
+  const [head = '', tail] = ip.toLowerCase().split('::');
+  const groups = head === '' ? [] : head.split(':');
+  if (tail !== undefined) {
+    const rest = tail === '' ? 0 : tail.split(':').length;
+    while (groups.length + rest < 8) groups.push('0');
+    if (tail !== '') groups.push(...tail.split(':'));
+  }
+  return groups
+    .slice(0, 4)
+    .map((group) => group.replace(/^0+(?=.)/, ''))
+    .join(':');
 }
 
 function isOwnOrigin(origin: string | undefined, url: URL, environment: string): boolean {
