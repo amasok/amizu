@@ -95,6 +95,15 @@ function readTarget(values: FormValues) {
   return empty ? null : { size, yarns };
 }
 
+/**
+ * 編み図の手がかりにする、寸法と糸の欄。編む物の大きさと糸なので、
+ * マスコットでは、もとの大きさではなく目標のほうを使う
+ */
+export const hintKeysOf = (kind: SourceKind) =>
+  kind === 'mascot'
+    ? ({ size: 'targetSize', yarns: 'targetYarns' } as const)
+    : ({ size: 'size', yarns: 'yarns' } as const);
+
 const isFilled = ({ name, color, weight }: Yarn) => `${name}${color}${weight}`.trim() !== '';
 /** 何か入れた糸の欄があるか */
 export const hasYarn = (yarns: Yarn[]) => yarns.some(isFilled);

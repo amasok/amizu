@@ -18,7 +18,7 @@ import { useMounted } from './use-mounted.ts';
 import { useWide } from './use-wide.ts';
 import { StatusBadge } from './work-list.tsx';
 import { loadSolid, WithModule } from './with-module.tsx';
-import { gaugeText, sizeText } from './work-text.ts';
+import { gaugeText, lacksHints, sizeText } from './work-text.ts';
 
 type Tab = 'work' | 'pattern' | 'solid';
 
@@ -74,6 +74,7 @@ export function WorkDetail(props: { id: string; tab: Tab; number?: number | unde
           <span>{hasPhotos ? '見比べて' : '編み図を確かめて'}、よければ確定できます</span>
         )}
       </div>
+      {!latest && !isOffline && lacksHints(work) && <AddHints id={id} />}
       {work.status === 'waiting' && <AskAgent name={work.name} />}
       {canConfirm && <OfflineNote>確定は、つながってからできます。</OfflineNote>}
       {latest && (
@@ -272,6 +273,17 @@ function Photos({ work: { id, photos } }: { work: Work }) {
   );
 }
 
+/** 手がかりが何もないときだけ、頼む前に足せるように出す */
+const AddHints = ({ id }: { id: string }) => (
+  <Link to={`/works/${id}/edit`} online className="details-link">
+    <Icon name="edit" />
+    <span>
+      <strong>高さや糸の太さを足す</strong>
+      <small>高さ、糸の太さ、かぎ針のどれかがわかると、編み図が実物に合いやすくなります。</small>
+    </span>
+  </Link>
+);
+
 function AskAgent({ name }: { name: string }) {
   const { message, copy } = useCopy();
   const text = `amizu の「${name}」の編み図を作って`;
@@ -299,7 +311,7 @@ const SIZE_NAMES: Record<SourceKind, string> = {
 const Facts = ({ work: { target, ...work } }: { work: Work }) => (
   <dl>
     <Fact name={SIZE_NAMES[work.sourceKind]}>{sizeText(work.size)}</Fact>
-    <Fact name="目標">{target && sizeText(target.size)}</Fact>
+    <Fact name="目標の大きさ">{target && sizeText(target.size)}</Fact>
     <Fact name="使いたい糸">{target && yarnList(target.yarns)}</Fact>
     <Fact name="糸">{yarnList(work.yarns)}</Fact>
     <Fact name="かぎ針">{work.hookSize}</Fact>

@@ -1,4 +1,4 @@
-import type { Gauge, Size } from '@amizu/contract';
+import type { Gauge, Size, Work } from '@amizu/contract';
 
 /** 分かっている寸法だけを並べる。1 つもなければ空 */
 export const sizeText = ({ heightMm, widthMm, depthMm }: Size): string => {
@@ -9,6 +9,13 @@ export const sizeText = ({ heightMm, widthMm, depthMm }: Size): string => {
   ].filter(Boolean);
   return parts.length > 0 ? `${parts.join('、')} mm` : '';
 };
+
+/** 編み図の手がかり (高さ・糸の太さ・かぎ針) が 1 つもないか。もとと目標の、どちらにあってもよい */
+export const lacksHints = ({ size, yarns, hookSize, target }: Work): boolean =>
+  size.heightMm === null &&
+  (target?.size.heightMm ?? null) === null &&
+  [...yarns, ...(target?.yarns ?? [])].every(({ weight }) => weight.trim() === '') &&
+  hookSize.trim() === '';
 
 export const gaugeText = ({ stitchMm, roundMm }: Gauge): string =>
   [
