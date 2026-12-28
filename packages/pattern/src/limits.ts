@@ -1,6 +1,9 @@
 export const PATTERN_LIMITS = {
-  /** JSON にしたときの UTF-8 のバイト数 */
-  bytes: 256 * 1024,
+  /**
+   * JSON にしたときの UTF-8 のバイト数。
+   * 確かめる時間を、Workers の Free プランの CPU 時間 (1 回 10 ms) に収めるため。6 部品のくまで 4 KB ほど
+   */
+  bytes: 64 * 1024,
   parts: 40,
   accessories: 40,
   yarns: 20,

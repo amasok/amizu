@@ -25,10 +25,10 @@ const tallyOp = (op: Op): Tally => {
 };
 
 /**
- * 1 段目が拾う場所の数。わは、いくつでも編み入れられるので null。
+ * 1 段目が拾う場所の数。わと、鎖を輪にしたものは、いくつでも編み入れられるので null。
  * 往復編みは鎖の片側 (鎖の数)、輪に編むときは鎖の両側 (鎖の数の 2 倍) を拾う
  */
 export const startPlaces = ({ start, mode }: Pick<Part, 'start' | 'mode'>): number | null => {
-  if (start.type === 'ring') return null;
+  if (start.type !== 'chain') return null;
   return mode === 'flat' ? start.count : start.count * 2;
 };

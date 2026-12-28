@@ -16,6 +16,9 @@ const STATUS = {
   too_many_works: 409,
   too_many_photos: 409,
   storage_full: 409,
+  newer_version: 409,
+  too_many_versions: 409,
+  pattern_storage_full: 409,
   daily_limit: 429,
 } as const satisfies Record<Refusal, number>;
 

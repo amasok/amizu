@@ -172,6 +172,7 @@ type Table =
   | 'users'
   | 'works'
   | 'photos'
+  | 'pattern_versions'
   | 'email_codes'
   | 'sessions'
   | 'passkeys'

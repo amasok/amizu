@@ -4,4 +4,18 @@ export type { IssueCode, PatternIssue } from './issues.ts';
 export * from './limits.ts';
 export * from './materials.ts';
 export * from './parse.ts';
-export * from './schema.ts';
+export { describePlacements } from './placements.ts';
+export {
+  type Accessory,
+  JOINABLE,
+  type Op,
+  type Part,
+  type Pattern,
+  type PatternData,
+  patternSchema,
+  type Placement,
+  type Round,
+  STITCHES,
+  type StitchKind,
+  type StitchOp,
+} from './schema.ts';

@@ -64,7 +64,7 @@ export function createServer({ works, photos, version, signing, now }: ToolConte
     {
       title: '作品の詳細',
       description:
-        '作品の寸法・糸・ゲージ・メモと、写真の一覧を返す。写真の url は、15 分だけログインなしで読める。',
+        '作品の寸法・糸・ゲージ・メモと、写真の一覧、編み図のいちばん新しい版の番号と日時を返す。写真の url は、15 分だけログインなしで読める。',
       inputSchema: z.object({ id: idOf('作品') }),
       annotations,
     },

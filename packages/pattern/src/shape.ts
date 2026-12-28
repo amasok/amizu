@@ -4,9 +4,9 @@ import { PATTERN_LIMITS } from './limits.ts';
 import { STITCHES } from './schema.ts';
 
 type Issue = z.core.$ZodIssue;
-type Path = (string | number)[];
+export type Path = (string | number)[];
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
 const at = (root: unknown, path: Path): unknown =>
@@ -46,9 +46,9 @@ const FORMATS: Record<string, string> = {
   note: '改行や制御文字のない 1 行の文字列',
 };
 
-const OP_KEYS = ['repeat', 'same', 'together', 'skip', 'st'] as const;
-/** `opsSchema` の union に並べた順。`st` は inc / dec と分ける */
-const OP_BRANCH = { st: 0, short: 1, same: 2, together: 3, skip: 4, repeat: 5 } as const;
+const OP_KEYS = ['same', 'together', 'skip', 'st'] as const;
+/** `flatOpSchema` の union に並べた順。`st` は inc / dec と分ける */
+const OP_BRANCH = { st: 0, short: 1, same: 2, together: 3, skip: 4 } as const;
 
 const isShortOp = (value: unknown): value is { st: 'inc' | 'dec' } =>
   isRecord(value) && (value['st'] === 'inc' || value['st'] === 'dec');
@@ -56,6 +56,7 @@ const isShortOp = (value: unknown): value is { st: 'inc' | 'dec' } =>
 /** union のうち、書こうとした形に合う枝のエラーを選ぶ。どれでもないときは null */
 const chooseBranch = (errors: Issue[][], value: unknown): Issue[] | null => {
   if (!isRecord(value)) return null;
+  if (Object.hasOwn(value, 'repeat')) return null;
   const key = OP_KEYS.find((name) => Object.hasOwn(value, name));
   if (key === undefined) return null;
   return errors[OP_BRANCH[key === 'st' && isShortOp(value) ? 'short' : key]] ?? null;
@@ -64,8 +65,13 @@ const chooseBranch = (errors: Issue[][], value: unknown): Issue[] | null => {
 /** 入力にあるキーの名前は、読める ASCII のときだけ返す */
 const safeKey = (key: string) => (/^[\w-]{1,40}$/.test(key) ? key : '(読めない名前)');
 
-/** zod のエラーを、部品と段の分かる日本語にして足す */
-export const addShapeIssues = (add: Collector['add'], root: unknown, issues: readonly Issue[]) => {
+/** zod のエラーを、部品と段の分かる日本語にして足す。`base` は、`root` の中で zod に渡した所 */
+export const addShapeIssues = (
+  { add, full }: Collector,
+  root: unknown,
+  base: Path,
+  issues: readonly Issue[],
+) => {
   const convert = (issue: Issue, base: Path) => {
     const path = [...base, ...issue.path.map((key) => (typeof key === 'symbol' ? '' : key))];
     const value = at(root, path);
@@ -95,7 +101,8 @@ export const addShapeIssues = (add: Collector['add'], root: unknown, issues: rea
     switch (issue.code) {
       case 'invalid_union': {
         if (!isOp) {
-          report("の type は 'ring' か 'chain' です", 'ring / chain', typeName(value));
+          const expected = 'ring / chain-ring / chain';
+          report(`の type は次のどれかです: ${expected}`, expected, typeName(value));
           return;
         }
         const chosen = chooseBranch(issue.errors, value);
@@ -116,6 +123,7 @@ export const addShapeIssues = (add: Collector['add'], root: unknown, issues: rea
       }
       case 'unrecognized_keys':
         for (const key of issue.keys) {
+          if (full()) return;
           const hint =
             key === 'n' && isShortOp(value)
               ? `。${value.st} をくり返すときは { "repeat": 6, "ops": [{ "st": "${value.st}" }] } と書きます`
@@ -165,5 +173,8 @@ export const addShapeIssues = (add: Collector['add'], root: unknown, issues: rea
       }
     }
   };
-  for (const issue of issues) convert(issue, []);
+  for (const issue of issues) {
+    if (full()) return;
+    convert(issue, base);
+  }
 };
