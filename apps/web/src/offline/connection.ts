@@ -7,6 +7,8 @@ export interface Connection {
   copyAt: number | null;
   /** 控えを見せた後に、新しく読めるようになるたびに増える */
   round: number;
+  /** 圏外ではないのに届かなかった、写真と裏の読み込みを、もう一度試すたびに増える */
+  retry: number;
 }
 
 /** この間つながり続けたら、続けて切れたとは数えない (ミリ秒) */
@@ -17,7 +19,7 @@ const STEADY = 60_000;
  */
 const RENEWALS = [0, 2_000, 5_000, 15_000, 30_000, 60_000, 300_000];
 
-let state: Connection = { isOffline: false, copyAt: null, round: 0 };
+let state: Connection = { isOffline: false, copyAt: null, round: 0, retry: 0 };
 const listeners = new Set<() => void>();
 
 function change(changed: Partial<Connection>): void {
@@ -66,6 +68,10 @@ export const connection = {
   /** 写真か裏の読み込みだけが届かなかった。本当に圏外かを確かめてもらう */
   doubt: () => {
     onDoubt();
+  },
+  /** 圏外ではなかった。写真と裏の読み込みだけを、もう一度試させる */
+  retryMinor: () => {
+    change({ retry: state.retry + 1 });
   },
   onDoubt: (listener: () => void) => {
     onDoubt = listener;

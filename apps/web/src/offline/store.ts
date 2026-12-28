@@ -138,6 +138,14 @@ const result = <T>(request: IDBRequest<T>) =>
     };
   });
 
+const dropDatabase = () => {
+  try {
+    indexedDB.deleteDatabase(DATABASE);
+  } catch {
+    // IndexedDB のない端末には、控えもない
+  }
+};
+
 interface Stores {
   items: IDBObjectStore;
   entries: IDBObjectStore;
@@ -336,12 +344,8 @@ export function createStore({
       mark.set(false);
     } catch {
       mark.set(true);
-      try {
-        // 開けないので、丸ごと消すことも頼む
-        indexedDB.deleteDatabase(DATABASE);
-      } catch {
-        // IndexedDB のない端末には、控えもない
-      }
+      // 開けないので、丸ごと消すことも頼む
+      dropDatabase();
     }
   }
 
@@ -407,7 +411,9 @@ export function createStore({
   return {
     clear,
     /** だれの控えか分からないまま、消すことになった。次に開いたとき、読む前に消す */
-    clearNext: () => mark.set(true),
+    clearNext: () => {
+      if (!mark.set(true)) dropDatabase();
+    },
 
     /** いまの代。ログインを確かめる前に読み、`enter` に渡す。使えない端末では null */
     async epoch(): Promise<string | null> {

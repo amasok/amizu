@@ -48,12 +48,12 @@ export function keepCopies(): () => void {
     if (!document.hidden) void run();
   };
   let wasOffline = connection.get().isOffline;
+  let { retry } = connection.get();
   const unsubscribe = subscribeConnection(() => {
-    const { isOffline } = connection.get();
-    if (wasOffline && !isOffline) {
-      isBack = true;
-      look();
-    }
+    const { isOffline, retry: next } = connection.get();
+    if (wasOffline && !isOffline) isBack = true;
+    if ((wasOffline && !isOffline) || next !== retry) look();
+    retry = next;
     wasOffline = isOffline;
   });
   document.addEventListener('visibilitychange', look);

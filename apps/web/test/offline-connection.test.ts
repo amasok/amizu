@@ -44,11 +44,20 @@ async function open() {
       reading.catch(() => undefined);
     }
   };
-  let { round } = connection.get();
+  const readPhoto = () => {
+    api.background.photo('bear', 'front').catch(() => undefined);
+  };
+  let { round, retry } = connection.get();
   const wasOffline: boolean[] = [];
   const stops = [
     subscribeConnection(() => {
-      wasOffline.push(connection.get().isOffline);
+      const now = connection.get();
+      if (now.isOffline !== (wasOffline.at(-1) ?? false)) wasOffline.push(now.isOffline);
+      if (now.retry !== retry) {
+        ({ retry } = now);
+        // 出ている写真は、読めるまで試し直す
+        readPhoto();
+      }
       if (connection.get().round === round) return;
       ({ round } = connection.get());
       show();
@@ -108,7 +117,24 @@ describe('一部の要求だけが届かない', () => {
     screen.show();
     await screen.pass(60);
     expect(screen.wasOffline).toEqual([]);
-    expect([screen.count(SESSION), screen.count(LIST), screen.count(PHOTO)]).toEqual([1, 1, 1]);
+    // 初めの失敗と、すぐ・30 秒後の試し直し
+    expect([screen.count(SESSION), screen.count(LIST), screen.count(PHOTO)]).toEqual([2, 1, 3]);
+    await screen.pass(10 * 60);
+    screen.forget();
+    // 続けると、5 分に 1 回になる
+    await screen.pass(30 * 60);
+    expect(screen.count(SESSION)).toBeLessThanOrEqual(7);
+    expect(screen.count(PHOTO)).toBeLessThanOrEqual(7);
+    expect(screen.count(LIST)).toBe(0);
+  });
+
+  it('写真が一度だけ届かなくても、すぐに試し直す。一覧は読み直さない', async () => {
+    screen.block(PHOTO);
+    screen.show();
+    await vi.advanceTimersByTimeAsync(10);
+    screen.unblock();
+    await screen.pass(120);
+    expect([screen.count(SESSION), screen.count(LIST), screen.count(PHOTO)]).toEqual([1, 1, 2]);
   });
 
   it('写真が届かない画面を次々に開いても、確かめるのは 30 秒に 1 回まで', async () => {

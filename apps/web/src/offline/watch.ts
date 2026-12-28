@@ -3,11 +3,13 @@ import { connection, subscribeConnection } from './connection.ts';
 /** 圏外の間に、戻れたかを確かめる間隔 (ミリ秒)。初めは、一度の失敗で操作を止め続けないように、すぐ確かめる */
 const WAITS = [0, 2_000, 5_000, 15_000, 30_000];
 
-/** つながっているはずなのに、写真か裏の読み込みが届かないときに、確かめる間隔 */
-const DOUBT_WAIT = 30_000;
+/** つながっているはずなのに、写真か裏の読み込みが届かないときに、確かめて試し直す間隔。続くほど空ける */
+const DOUBT_WAITS = [0, 30_000, 60_000, 300_000];
+/** 試し直してからこの間届いていれば、間隔を初めに戻す */
+const DOUBT_STEADY = 60_000;
 
 /**
- * 圏外の間は `check` をくり返し、圏外かもしれないときは 1 回だけ行う。返す関数で止める。
+ * 圏外の間は `check` をくり返し、圏外かもしれないときは 1 回だけ行う。圏外でなければ、届かなかったものを試し直させる。返す関数で止める。
  * 戻ってすぐにまた切れたら、間隔は初めに戻さず、続けて切れた回数だけ長い所から始める
  */
 export function watchConnection(check: () => Promise<unknown>): () => void {
@@ -17,6 +19,7 @@ export function watchConnection(check: () => Promise<unknown>): () => void {
   let isChecking = false;
   let isStopped = false;
   let isDoubtful = false;
+  let doubts = 0;
   let checkedAt = -Infinity;
 
   const plan = () => {
@@ -27,8 +30,8 @@ export function watchConnection(check: () => Promise<unknown>): () => void {
       timer = setTimeout(() => void run(), WAITS[Math.min(attempt, WAITS.length - 1)]);
       attempt += 1;
     } else {
-      const wait = Math.max(0, checkedAt + DOUBT_WAIT - performance.now());
-      timer = setTimeout(() => void run(), wait);
+      const wait = DOUBT_WAITS[Math.min(doubts, DOUBT_WAITS.length - 1)] ?? 0;
+      timer = setTimeout(() => void run(), Math.max(0, checkedAt + wait - performance.now()));
     }
   };
   const run = async () => {
@@ -40,8 +43,12 @@ export function watchConnection(check: () => Promise<unknown>): () => void {
       // 届いたかは、connection に入る
     }
     isChecking = false;
+    const wasDoubtful = isDoubtful;
     isDoubtful = false;
     plan();
+    if (!wasDoubtful || isStopped) return;
+    doubts += 1;
+    if (!connection.get().isOffline) connection.retryMinor();
   };
   const restart = () => {
     attempt = 0;
@@ -56,6 +63,7 @@ export function watchConnection(check: () => Promise<unknown>): () => void {
   };
   const doubted = () => {
     if (connection.get().isOffline || isDoubtful) return;
+    if (performance.now() - checkedAt >= DOUBT_STEADY) doubts = 0;
     isDoubtful = true;
     plan();
   };

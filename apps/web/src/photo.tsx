@@ -12,7 +12,7 @@ export function Photo(props: {
   lazy?: boolean;
 }) {
   const { workId, id, lazy = false } = props;
-  const { round, isOffline } = useConnection();
+  const { round, retry, isOffline } = useConnection();
   const [shown, setShown] = useState<{ id: string; url: string | null } | null>(null);
   const image = useRef<HTMLImageElement>(null);
   const broken = useRef('');
@@ -49,8 +49,8 @@ export function Photo(props: {
       current = false;
       observer?.disconnect();
     };
-    // `round` が進んだら (つながったら)、読めなかった写真を読み直す
-  }, [workId, id, lazy, round, isReady]);
+    // `round` か `retry` が進んだら (つながったら)、読めなかった写真を読み直す
+  }, [workId, id, lazy, round, retry, isReady]);
 
   if (shown?.id === id && shown.url === null) {
     const why = isOffline ? '控えなし' : '読めません';
