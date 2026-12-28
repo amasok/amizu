@@ -21,20 +21,24 @@ export const cancelPasskey = () => {
 /** 端末がパスキーを使えなかった。`message` は画面に出す文 */
 export class PasskeyError extends Error {}
 
-export async function loginWithPasskey(): Promise<Session> {
+/** @param isWanted まだ続けてよいか。待つ間にほかの操作へ移っていたら、端末の窓を出さず、結果も送らない */
+export async function loginWithPasskey(isWanted: () => boolean): Promise<Session> {
   const { challenge, rpId } = await loginChallenge();
+  stopUnless(isWanted);
   const { id, response } = await attempt(
     startAuthentication({
       optionsJSON: { challenge, rpId, timeout: TIMEOUT, userVerification: 'required' },
     }),
     'パスキーでログインしませんでした。もう一度試すか、メールの番号でログインしてください。',
   );
+  stopUnless(isWanted);
   const { clientDataJSON, authenticatorData, signature, userHandle = '' } = response;
   return passkeyLogin({ id, clientDataJSON, authenticatorData, signature, userHandle });
 }
 
-export async function registerPasskey(): Promise<void> {
+export async function registerPasskey(isWanted: () => boolean): Promise<void> {
   const { challenge, rpId, userId, email, registeredIds } = await addChallenge();
+  stopUnless(isWanted);
   const { id, response, authenticatorAttachment } = await attempt(
     startRegistration({
       optionsJSON: {
@@ -58,9 +62,14 @@ export async function registerPasskey(): Promise<void> {
     }),
     'パスキーを登録しませんでした。もう一度試せます。',
   );
+  stopUnless(isWanted);
   const { clientDataJSON, attestationObject } = response;
   const device = authenticatorAttachment === 'cross-platform' ? 'key' : deviceOf(navigator);
   await addPasskey({ id, device, clientDataJSON, attestationObject });
+}
+
+function stopUnless(isWanted: () => boolean): void {
+  if (!isWanted()) throw new PasskeyError('パスキーの操作をやめました。');
 }
 
 async function attempt<T>(ceremony: Promise<T>, stopped: string): Promise<T> {

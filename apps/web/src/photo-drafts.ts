@@ -43,6 +43,8 @@ interface PhotoApi {
   remove: (id: string) => Promise<unknown>;
 }
 
+const isLoggedOut = (error: unknown) => error instanceof ApiError && error.code === 'unauthorized';
+
 /**
  * 並べた写真を、1 枚ずつ送る。1 枚が失敗しても、残りを続ける。
  * 返す `drafts` には、済んだものが済んだ形で入るので、そのまま送り直せる
@@ -58,17 +60,28 @@ export async function savePhotos(
 
   // 枚数の上限に当たらないように、外すほうを先にする
   const stillThere: string[] = [];
+  /** ログインが切れたままになった。残りは送らずに、そのまま残す */
+  let loggedOut = false;
   for (const id of removed) {
+    if (loggedOut) {
+      stillThere.push(id);
+      continue;
+    }
     try {
       await api.remove(id);
     } catch (error) {
       stillThere.push(id);
+      loggedOut = isLoggedOut(error);
       failures.push(`写真を外せませんでした。${messageOf(error)}`);
     }
   }
 
   const after: PhotoDraft[] = [];
   for (const photo of photos) {
+    if (loggedOut) {
+      after.push(photo);
+      continue;
+    }
     let current: PhotoDraft = { ...photo, isNew: false };
     try {
       if (current.content) {
@@ -83,6 +96,7 @@ export async function savePhotos(
         current = { ...current, savedView: current.view };
       }
     } catch (error) {
+      loggedOut = isLoggedOut(error);
       // 前の送信が途中で止まっている。その ID は、片付くまで使えない
       const stuck = error instanceof ApiError && error.code === 'conflict';
       failures.push(

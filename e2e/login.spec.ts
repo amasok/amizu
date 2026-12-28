@@ -103,6 +103,35 @@ test('端末がパスキーに応えなくても、番号で入れる', async ({
   await expect(title(page, '作品')).toBeVisible();
 });
 
+test('challenge を待つ間にほかへ移ったら、端末の窓を出さず、パスキーも作らない', async ({
+  page,
+}) => {
+  await addAuthenticator(page);
+  await page.goto('/');
+  await enterByCode(page, 'login-7@example.com');
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/api/passkeys/challenge', async (route) => {
+    await held;
+    await route.continue();
+  });
+  const added: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().endsWith('/api/passkeys')) added.push('x');
+  });
+  const asked = page.waitForRequest('**/api/passkeys/challenge');
+  await button(page, 'パスキーを登録').click();
+  await asked;
+  await button(page, 'あとで').click();
+  const answered = page.waitForResponse('**/api/passkeys/challenge');
+  answer();
+  await (await answered).finished();
+  await page.getByRole('link', { name: '設定' }).click();
+  await expect(page.getByText('login-7@example.com')).toBeVisible();
+  await expect(page.getByRole('listitem')).toHaveCount(0);
+  expect(added).toEqual([]);
+});
+
 test('パスキーに対応しないブラウザでは、メールだけで使える', async ({ page }) => {
   await page.addInitScript(() => {
     Reflect.deleteProperty(window, 'PublicKeyCredential');
@@ -169,6 +198,8 @@ test('登録の途中でログインが切れても、入力を残したまま�
   await page.getByLabel('名前', { exact: true }).fill('前の人の作品');
   await page.context().clearCookies();
   await button(page, '登録する').click();
+  await expect(page.getByLabel('メールアドレス')).toHaveValue('login-5@example.com');
+  await expect(over).toContainText('ほかのアドレスで入ると、入力したものは消えます');
   await enterByCode(page, 'login-6@example.com');
   await expect(page.getByLabel('名前', { exact: true })).toHaveValue('');
   await page.goto('/');

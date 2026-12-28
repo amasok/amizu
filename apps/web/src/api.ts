@@ -48,6 +48,8 @@ const MESSAGES: Record<Failure, string> = {
   invalid_passkey: 'このパスキーは使えませんでした。メールの番号でログインしてください。',
   login_again: 'ログインしてから時間がたっています。もう一度ログインしてください。',
   too_many_passkeys: `パスキーは、1 人 ${String(LOGIN.passkeys)} 個までです。使わないものを外してください。`,
+  login_limit:
+    '今日ログインの手続きに使える量を、全員の合計で使い切りました。朝 9 時を過ぎてから、もう一度試してください。',
   too_many_requests: '続けて試しすぎています。1 分ほど待ってから、もう一度試してください。',
   internal_error: 'サーバーで問題が起きました。少し待ってから、もう一度試してください。',
   offline: 'つながりませんでした。電波を確かめて、もう一度試してください。',

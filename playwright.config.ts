@@ -4,7 +4,7 @@ const PORT = 8890;
 const WORKER = `http://localhost:${String(PORT)}`;
 /** テストごとに別の人でログインする */
 const EMAILS = ['login', 'works'].flatMap((name) =>
-  Array.from({ length: 6 }, (_, index) => `${name}-${String(index + 1)}@example.com`),
+  Array.from({ length: 8 }, (_, index) => `${name}-${String(index + 1)}@example.com`),
 );
 
 export default defineConfig({

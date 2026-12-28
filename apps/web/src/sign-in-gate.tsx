@@ -20,7 +20,7 @@ type Reason = 'expired' | 'old';
 const NOTICES: Record<Reason, { title: string; text: string }> = {
   expired: {
     title: 'ログインが切れました',
-    text: 'ログインすると、さっきの続きから使えます。入力したものは残っています。',
+    text: '入力したものは残っています。',
   },
   old: {
     title: 'もう一度ログインしてください',
@@ -106,14 +106,19 @@ function SignedIn(props: {
       }}
     >
       {props.children}
-      {reason && <LoginOver reason={reason} onFinish={finish} />}
+      {reason && <LoginOver reason={reason} email={session.email} onFinish={finish} />}
     </SignInContext>
   );
 }
 
 /** 下の画面を残したまま、全体を覆って出す。開いている窓よりも上に出すために dialog にする */
-function LoginOver(props: { reason: Reason; onFinish: (session: Session | null) => void }) {
-  const { onFinish } = props;
+function LoginOver(props: {
+  reason: Reason;
+  /** いま下に残している画面の人 */
+  email: string;
+  onFinish: (session: Session | null) => void;
+}) {
+  const { email, onFinish } = props;
   const { title, text } = NOTICES[props.reason];
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -136,9 +141,14 @@ function LoginOver(props: { reason: Reason; onFinish: (session: Session | null) 
       <div>
         <Login
           onLogin={onFinish}
+          email={email}
           notice={
             <Alert title={title}>
-              <p>{text}</p>
+              <p>
+                {text}
+                {email}{' '}
+                でログインすると、続きから使えます。ほかのアドレスで入ると、入力したものは消えます。
+              </p>
             </Alert>
           }
         />

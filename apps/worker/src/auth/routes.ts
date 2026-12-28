@@ -118,7 +118,7 @@ export function loginRoutes({ now, send, wait }: LoginTools) {
     if (!consumed || !isAllowed(ALLOWED_EMAILS, email)) return failure(c, 400, 'invalid_code');
     const known = await findUserId(DB, email);
     const rows = ROWS_TO_START + (known === undefined ? ROWS_TO_ADD_USER : 0);
-    if (!(await takeRows(c, rows))) return failure(c, 429, 'daily_limit');
+    if (!(await takeRows(c, rows))) return failure(c, 429, 'login_limit');
     return enter(c, known ?? (await addUser(DB, email, now())), email);
   });
 
@@ -138,7 +138,7 @@ export function loginRoutes({ now, send, wait }: LoginTools) {
       return failure(c, 400, 'invalid_passkey');
     }
     // challenge とパスキーの 1 行ずつも書く
-    if (!(await takeRows(c, 2 + ROWS_TO_START))) return failure(c, 429, 'daily_limit');
+    if (!(await takeRows(c, 2 + ROWS_TO_START))) return failure(c, 429, 'login_limit');
     if (
       !(await spendChallenge(DB, challenge)) ||
       !(await usePasskey(DB, body.id, passkey.signCount, now()))
@@ -212,7 +212,7 @@ export function accountRoutes(now: () => number) {
     const verified = body && challenge && (await verifyNewPasskey(c.env, body, challenge));
     if (!verified) return failure(c, 400, 'invalid_passkey');
     // challenge とパスキーの 1 行ずつを書く
-    if (!(await takeRows(c, 2))) return failure(c, 429, 'daily_limit');
+    if (!(await takeRows(c, 2))) return failure(c, 429, 'login_limit');
     if (!(await spendChallenge(DB, challenge))) return failure(c, 400, 'invalid_passkey');
     const { id, device } = body;
     const added = await insertPasskey(DB, { id, userId, device, ...verified, createdAt: now() });
@@ -227,7 +227,7 @@ export function accountRoutes(now: () => number) {
     const { userId } = c.var.session;
     const id = c.req.param('id');
     if (!(await hasPasskey(c.env.DB, userId, id))) return failure(c, 404, 'not_found');
-    if (!(await takeRows(c, 1))) return failure(c, 429, 'daily_limit');
+    if (!(await takeRows(c, 1))) return failure(c, 429, 'login_limit');
     await deletePasskey(c.env.DB, userId, id);
     return c.body(null, 204);
   });

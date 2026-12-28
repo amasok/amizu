@@ -451,6 +451,15 @@ a.button.secondary:hover {
   text-align: center;
 }
 
+small.help {
+  font-size: 0.9375rem;
+  line-height: 1.5rem;
+}
+
+.welcome.passkey {
+  gap: 1.125rem;
+}
+
 /* 使っている途中で切れたときに、下の画面を残したまま重ねる */
 .login-over {
   width: 100%;

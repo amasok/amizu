@@ -17,8 +17,10 @@ export function Login(props: {
   onLogin: (session: Session) => void;
   /** 使っている途中で出すときの説明。出したときは、終わったらすぐに元の画面へ戻す */
   notice?: ReactNode;
+  /** メールアドレスの欄に、初めから入れておくもの */
+  email?: string;
 }) {
-  const { onLogin, notice } = props;
+  const { onLogin, notice, email = '' } = props;
   const [sent, setSent] = useState(readSentCode);
   /** 番号で入れて、パスキーを勧めている人 */
   const [entered, setEntered] = useState<Session | null>(null);
@@ -58,6 +60,7 @@ export function Login(props: {
   return (
     <Start
       notice={notice}
+      email={email}
       onSent={remember}
       onLogin={(session) => {
         writeSentCode(null);
@@ -69,10 +72,11 @@ export function Login(props: {
 
 function Start(props: {
   notice: ReactNode;
+  email: string;
   onSent: (sent: SentCode) => void;
   onLogin: (session: Session) => void;
 }) {
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(props.email);
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
   /** 何回目のパスキーの操作か。端末の窓が閉じたことに気づけなくても、ほかの操作を止めない */
@@ -89,7 +93,7 @@ function Start(props: {
     const attempt = ++latest.current;
     setMessage('');
     try {
-      const session = await loginWithPasskey();
+      const session = await loginWithPasskey(() => attempt === latest.current);
       if (attempt === latest.current) props.onLogin(session);
     } catch (error) {
       if (attempt !== latest.current) return;
@@ -238,7 +242,7 @@ function EnterCode(props: {
           <button type="submit" className="button" disabled={busy}>
             ログイン
           </button>
-          <small>
+          <small className="help">
             届かないときは、迷惑メールのフォルダを見るか、入力したアドレスを確かめてください。続けて何度も送ると、しばらく届かなくなります。
           </small>
           <button

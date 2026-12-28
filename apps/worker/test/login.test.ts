@@ -591,11 +591,11 @@ describe('メールと行の上限', () => {
   it('ログインの枠を使い切っても、作品の枠は減らず、ログイン中の人は使える', async () => {
     const server = new Server({ LOGIN_ROW_LIMIT: '30' });
     const { browser, key, userId } = await withPasskey(server);
-    const statuses = new Set<number>();
+    const answers = [];
     for (let i = 0; i < 8; i++) {
-      statuses.add((await new Browser(server).loginByPasskey(key, userId)).status);
+      answers.push(await outcome(await new Browser(server).loginByPasskey(key, userId)));
     }
-    expect(statuses).toContain(429);
+    expect(answers.at(-1)).toEqual([429, 'login_limit']);
     expect(await counted('rows')).toBeLessThanOrEqual(30);
     expect(await rowsOf('daily_usage')).toEqual([]);
     const work = await browser.post('/works', { id: crypto.randomUUID(), name: 'くま' });

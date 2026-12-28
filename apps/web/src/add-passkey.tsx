@@ -27,7 +27,7 @@ export function AddPasskey(props: {
     setMessage('');
     let failure = '';
     try {
-      await registerPasskey();
+      await registerPasskey(() => attempt === latest.current);
     } catch (error) {
       failure = error instanceof PasskeyError ? error.message : messageOf(error);
       const old = error instanceof ApiError && error.code === 'login_again';
@@ -42,7 +42,7 @@ export function AddPasskey(props: {
 
   return (
     <>
-      <main className="welcome">
+      <main className="welcome passkey">
         <span className="key-mark">
           <Icon name="key" size={60} />
         </span>
