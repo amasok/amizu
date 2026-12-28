@@ -173,6 +173,13 @@ function WorkForm(props: {
       <Header title={props.title} back={props.back} close />
       <form onSubmit={(event) => void submit(event)} noValidate>
         <main>
+          {/* 入れないと登録できない欄なので、下の欄に押されて見えなくならないように、初めに置く */}
+          <TextField
+            label="名前"
+            value={values.name}
+            maxLength={LIMITS.name}
+            onChange={set('name')}
+          />
           <PhotoFields
             workId={workId}
             value={drafts}
@@ -183,12 +190,6 @@ function WorkForm(props: {
             disabled={progress !== ''}
           />
           <HintFields values={values} set={set} />
-          <TextField
-            label="名前"
-            value={values.name}
-            maxLength={LIMITS.name}
-            onChange={set('name')}
-          />
           {/* 保存している間に移ると、戻る先がずれる */}
           {!progress && (
             <Link to={`${props.path}/details`} className="details-link">
