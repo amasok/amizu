@@ -21,19 +21,16 @@ const importKey = (key: string | undefined) => {
   return crypto.subtle.importKey('raw', utf8(key), algorithm, false, ['sign', 'verify']);
 };
 
+type Use = 'code' | 'code-row' | 'challenge';
+
 /**
  * 用途と値を改行でつないだ文。1 つの鍵を使い分けるために、用途を必ず先頭に置く。
  * 値には、改行が入らないと確かめたものだけを渡す
  */
-const message = (use: 'code' | 'challenge', parts: string[]) =>
-  utf8([`amizu-${use}`, ...parts].join('\n'));
+const message = (use: Use, parts: string[]) => utf8([`amizu-${use}`, ...parts].join('\n'));
 
 /** 鍵がないか短ければ、例外を投げる */
-export async function sign(
-  key: string | undefined,
-  use: 'code' | 'challenge',
-  parts: string[],
-): Promise<string> {
+export async function sign(key: string | undefined, use: Use, parts: string[]): Promise<string> {
   const signature = await crypto.subtle.sign('HMAC', await importKey(key), message(use, parts));
   return toBase64Url(new Uint8Array(signature));
 }
@@ -41,7 +38,7 @@ export async function sign(
 /** 比べる時間から署名を推し量れないように、crypto.subtle.verify で比べる */
 export async function isSignedBy(
   key: string | undefined,
-  use: 'code' | 'challenge',
+  use: Use,
   parts: string[],
   signature: string,
 ): Promise<boolean> {

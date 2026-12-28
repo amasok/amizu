@@ -86,7 +86,8 @@ export const patternStorage = sqliteTable('pattern_storage', {
 });
 
 export const emailCodes = sqliteTable('email_codes', {
-  email: text().primaryKey(),
+  id: text().primaryKey(),
+  email: text().notNull(),
   codeHmac: text('code_hmac').notNull(),
   failures: integer().notNull(),
   expiresAt: integer('expires_at').notNull(),

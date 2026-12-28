@@ -32,9 +32,9 @@ export interface Count {
  */
 export async function take(d1: D1Database, counts: Count[]): Promise<boolean> {
   if (!counts.every(({ amount, limit }) => amount <= limit)) return false;
+  // UNION ALL は、D1 では 5 つまでしかつなげない
   const rows = counts.map(
-    ({ name, period, amount }) =>
-      sql`SELECT ${name} AS name, ${period.name} AS period, ${amount} AS amount, ${period.endsAt} AS expires_at`,
+    ({ name, period, amount }) => sql`(${name}, ${period.name}, ${amount}, ${period.endsAt})`,
   );
   const full = counts.map(({ name, period, amount, limit }) =>
     and(
@@ -46,7 +46,7 @@ export async function take(d1: D1Database, counts: Count[]): Promise<boolean> {
   const taken = await drizzle(d1)
     .insert(loginCounts)
     .select(
-      sql`SELECT * FROM (${sql.join(rows, sql` UNION ALL `)})
+      sql`SELECT * FROM (VALUES ${sql.join(rows, sql`, `)})
         WHERE NOT EXISTS (SELECT 1 FROM ${loginCounts} WHERE ${or(...full)})`,
     )
     .onConflictDoUpdate({

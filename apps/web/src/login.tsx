@@ -223,7 +223,7 @@ function EnterCode(props: {
         <main>
           <p className="address">
             <strong>{sent.email}</strong> に {LOGIN.codeDigits} 桁の番号を送りました。
-            {LOGIN.codeMinutes} 分のあいだ使えます。
+            {LOGIN.codeMinutes} 分のあいだ、このブラウザでだけ使えます。
           </p>
           <label className="field code">
             番号

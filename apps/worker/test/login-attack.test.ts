@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { isAllowed } from '../src/auth/allowed.ts';
 import { hashToken } from '../src/auth/secrets.ts';
 import { Authenticator } from './support/authenticator.ts';
-import { Browser, wrong } from './support/browser.ts';
+import { Browser, headersOf, wrong } from './support/browser.ts';
 import { gated } from './support/gated.ts';
 import { metered } from './support/metered.ts';
 import { count, ORIGIN, outcome, Server, SESSION } from './support/server.ts';
@@ -24,13 +24,6 @@ const countedRows = async () =>
     number | null
   >('n')) ?? 0;
 
-/** 同じ Cookie を持つ別のタブ */
-function tab(browser: Browser): Browser {
-  const copy = new Browser(browser.server);
-  for (const [name, value] of browser.cookies) copy.cookies.set(name, value);
-  return copy;
-}
-
 async function withPasskey(server: Server, email = A) {
   const browser = new Browser(server);
   await browser.loginByCode(email);
@@ -44,12 +37,12 @@ describe('割り込み', () => {
     const server = new Server();
     const browser = new Browser(server);
     await browser.loginByCode(A);
-    const copy = tab(browser);
+    const copy = browser.tab();
     const gate = gated(env.DB, /^update "sessions"/i);
     server.env.DB = gate.DB;
     server.time += DAY;
 
-    const slow = tab(browser).send('GET', '/session');
+    const slow = browser.tab().send('GET', '/session');
     await gate.reached;
     expect((await browser.post('/logout')).status).toBe(204);
     gate.open();
@@ -78,18 +71,17 @@ describe('割り込み', () => {
 
   it('正しい番号と間違いを混ぜて同時に送っても、通るのは 1 回まで。間違いは 5 回を超えない', async () => {
     const server = new Server();
-    const code = await new Browser(server).requestCode(A);
-    for (let i = 0; i < 4; i++) await new Browser(server).checkCode(A, wrong(code));
+    const browser = new Browser(server);
+    const code = await browser.requestCode(A);
+    for (let i = 0; i < 4; i++) await browser.checkCode(A, wrong(code));
     const guesses = [wrong(code), code, wrong(code), code, wrong(code)];
-    const responses = await Promise.all(
-      guesses.map((guess) => new Browser(server).checkCode(A, guess)),
-    );
+    const responses = await Promise.all(guesses.map((guess) => browser.tab().checkCode(A, guess)));
     const passed = responses.filter(({ status }) => status === 200).length;
     expect(passed).toBeLessThanOrEqual(1);
     expect(await count('sessions')).toBe(passed);
     const row = await env.DB.prepare('SELECT failures FROM email_codes').first<number>('failures');
     expect(row ?? 0).toBeLessThanOrEqual(5);
-    expect((await new Browser(server).checkCode(A, code)).status).toBe(400);
+    expect((await browser.checkCode(A, code)).status).toBe(400);
   });
 
   it('応答は、許可したアドレスでも D1 の書き込みを待たない', async () => {
@@ -125,7 +117,7 @@ describe('同時に動いても、数えた行は書いた行より少なくな�
       server.time += DAY;
       // 前の日の数は、数え直しになるので消しておく
       await env.DB.prepare('DELETE FROM login_counts').run();
-      return () => Promise.all(Array.from({ length: 6 }, () => tab(browser).isIn()));
+      return () => Promise.all(Array.from({ length: 6 }, () => browser.tab().isIn()));
     });
     expect(result.written).toBeGreaterThan(0);
     expect(result.counted).toBeGreaterThanOrEqual(result.written);
@@ -138,8 +130,8 @@ describe('同時に動いても、数えた行は書いた行より少なくな�
         Promise.all(
           Array.from({ length: 4 }, () =>
             kind === 'logout'
-              ? tab(browser).post('/logout')
-              : tab(browser).send('DELETE', `/passkeys/${key.id}`),
+              ? browser.tab().post('/logout')
+              : browser.tab().send('DELETE', `/passkeys/${key.id}`),
           ),
         );
     });
@@ -170,7 +162,7 @@ describe('片付け', () => {
     const { key, userId } = await withPasskey(server);
     const now = server.time;
     const tables = [
-      ['email_codes', 'email', (id: string) => [id, 'x', 0]],
+      ['email_codes', 'id', (id: string) => [id, A, 'x', 0]],
       ['sessions', 'token_hash', (id: string) => [id, userId, 0, 0]],
       ['used_challenges', 'value', (id: string) => [id]],
       ['login_counts', 'name', (id: string) => [id, 'p', 1]],
@@ -213,26 +205,26 @@ describe('許可したアドレスかを、応答から見分けられない', (
   const seen = async (response: Response) => [
     response.status,
     await response.text(),
-    [...response.headers],
+    headersOf(response),
   ];
 
   it('番号の確かめは、どの断り方も、本文とヘッダまで同じ', async () => {
     const server = new Server();
-    const check = async (email: string, code: string) =>
-      seen(await new Browser(server).checkCode(email, code));
+    const browser = new Browser(server);
+    const check = async (email: string, code: string) => seen(await browser.checkCode(email, code));
     const expected = await check(STRANGER, '000000');
     expect(expected[0]).toBe(400);
     expect(await check(A, '000000')).toEqual(expected);
 
-    const locked = await new Browser(server).requestCode(A);
+    const locked = await browser.requestCode(A);
     for (let i = 0; i < 5; i++) expect(await check(A, wrong(locked))).toEqual(expected);
     expect(await check(A, locked)).toEqual(expected);
 
-    const removed = await new Browser(server).requestCode(B);
+    const removed = await browser.requestCode(B);
     server.env.ALLOWED_EMAILS = A;
     expect(await check(B, removed)).toEqual(expected);
 
-    const expired = await new Browser(server).requestCode(A);
+    const expired = await browser.requestCode(A);
     server.time += 10 * MINUTE;
     expect(await check(A, expired)).toEqual(expected);
     // どれも、同じ時間だけ待たせる
@@ -305,8 +297,9 @@ describe('壊れた入力と偽の Cookie', () => {
     '番号が %j なら、数えずに断る',
     async (code) => {
       const server = new Server();
-      await new Browser(server).requestCode(A);
-      const response = await new Browser(server).checkCode(A, code);
+      const browser = new Browser(server);
+      await browser.requestCode(A);
+      const response = await browser.checkCode(A, code);
       expect(await outcome(response)).toEqual([400, 'invalid_code']);
       const failures = env.DB.prepare('SELECT failures FROM email_codes');
       expect(await failures.first<number>('failures')).toBe(0);
@@ -400,7 +393,8 @@ it('どの失敗でも、ログには決まった文だけを出す', async () =
   const secret = `${A} ${browser.cookies.get(SESSION) ?? ''} 123456`;
 
   server.mailAnswer = () => Promise.reject(new Error(secret));
-  await new Browser(server).post('/login/code', { email: A });
+  const applied = new Browser(server);
+  await applied.post('/login/code', { email: A });
   await new Browser(server).loginByPasskey(key, userId, { origin: 'https://evil.example.com' });
   await new Browser(server).post('/login/passkey', { id: secret });
 
@@ -417,7 +411,7 @@ it('どの失敗でも、ログには決まった文だけを出す', async () =
   expect((await new Browser(server).loginByPasskey(key, userId)).status).toBe(200);
   server.env.DB = failing(/./);
   expect((await browser.post('/logout')).status).toBe(500);
-  expect((await new Browser(server).checkCode(A, '000000')).status).toBe(500);
+  expect((await applied.checkCode(A, '000000')).status).toBe(500);
 
   const lines = logs.flatMap((log) => log.mock.calls);
   expect(lines).toEqual(
