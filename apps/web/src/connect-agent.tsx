@@ -3,7 +3,8 @@ import { type SubmitEvent, useState } from 'react';
 import { ApiError, createToken, messageOf } from './api.ts';
 import { Icon } from './icons.tsx';
 import { SCOPES } from './labels.ts';
-import { Alert, Header } from './parts.tsx';
+import { useOffline } from './offline/connection.ts';
+import { Alert, Header, OfflineNote } from './parts.tsx';
 import { goBack } from './path.ts';
 import { useSignIn } from './sign-in-gate.tsx';
 import { useCopy } from './use-copy.ts';
@@ -29,6 +30,7 @@ function NewToken({ onCreated }: { onCreated: (token: CreatedToken) => void }) {
   const [scope, setScope] = useState<Scope>('read');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const isOffline = useOffline();
 
   const create = async () => {
     const fields = { name, scope };
@@ -104,7 +106,8 @@ function NewToken({ onCreated }: { onCreated: (token: CreatedToken) => void }) {
         </main>
         <footer>
           {message && <Alert>{message}</Alert>}
-          <button type="submit" className="button" disabled={busy}>
+          <OfflineNote>トークンは、つながってから作れます。</OfflineNote>
+          <button type="submit" className="button" disabled={busy || isOffline}>
             {busy ? '作っています…' : 'トークンを作る'}
           </button>
         </footer>

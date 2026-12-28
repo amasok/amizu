@@ -162,8 +162,8 @@ test('写真をまとめて登録 → 1 枚足す → 1 枚外す → 作品を�
   // 小さく描き直され、向きは見たとおりで、付属情報は残らない
   await expect.poll(() => sizes(page)).toContainEqual([1024, 2048]);
   const stored = await page.evaluate(async () => {
-    const image = document.querySelector<HTMLImageElement>('main img');
-    const response = await fetch(image?.src ?? '');
+    const link = document.querySelector('main a[href*="/photos/"]');
+    const response = await fetch(`/api${link?.getAttribute('href') ?? ''}`);
     return {
       type: response.headers.get('content-type'),
       text: new TextDecoder('latin1').decode(await response.arrayBuffer()),
@@ -214,8 +214,8 @@ test('写真をまとめて登録 → 1 枚足す → 1 枚外す → 作品を�
 
   // 一覧に見本が出る。消すと、写真も読めなくなる
   const [photo] = await page
-    .locator('main img')
-    .evaluateAll((images) => images.map((image) => image.getAttribute('src') ?? ''));
+    .locator('main a[href*="/photos/"]')
+    .evaluateAll((links) => links.map((link) => `/api${link.getAttribute('href') ?? ''}`));
   await page.goto('/');
   await expect.poll(() => sizes(page)).toEqual([[1024, 2048]]);
   await page.getByRole('link', { name: 'ペンギン' }).click();

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { RESET_PATH } from './offline/version.ts';
 import { Alert, Header, Loading } from './parts.tsx';
 import { useLoaded } from './use-loaded.ts';
 
@@ -12,11 +13,21 @@ export function WithModule<T>(props: {
   load: () => Promise<T>;
   /** 画面の全部を読み込むときの、待っている間の見出しと戻る先 */
   page?: { title: string; back: string };
+  /** 読み込めなかったときに、続けて出すもの */
+  failed?: ReactNode;
   children: (module: T) => ReactNode;
 }) {
-  const { result, retry } = useLoaded(props.load);
+  const { result, retry } = useLoaded(props.load, '', { keep: true });
   if (result.state === 'ready') return props.children(result.value);
-  const waiting = result.state === 'loading' ? <Loading /> : <Failed retry={retry} />;
+  const waiting =
+    result.state === 'loading' ? (
+      <Loading />
+    ) : (
+      <>
+        <Failed retry={retry} />
+        {props.failed}
+      </>
+    );
   if (!props.page) return waiting;
   return (
     <>
@@ -29,7 +40,8 @@ export function WithModule<T>(props: {
 const Failed = ({ retry }: { retry: () => void }) => (
   <>
     <Alert title="画面を読み込めませんでした">
-      通信を確かめてください。直らなければ、画面を読み込み直してください。
+      通信を確かめてください。つながっていても直らなければ、
+      <a href={RESET_PATH}>画面をサーバーから読み込み直してください</a>。
     </Alert>
     <button type="button" className="button secondary" onClick={retry}>
       もう一度読み込む

@@ -13,7 +13,7 @@ const added = (id: string, changed: Partial<PhotoDraft> = {}): PhotoDraft => ({
   fileName: `${id}.jpg`,
   ...changed,
 });
-const [saved] = draftsOf([{ id: 'saved', view: 'side', note: 'メモ' }], () => '').photos;
+const [saved] = draftsOf([{ id: 'saved', view: 'side', note: 'メモ' }]).photos;
 if (!saved) throw new Error('写真がない');
 
 /** 決めた操作だけが失敗する API。呼ばれた順に記録する */

@@ -1,9 +1,10 @@
 import type { Status, WorkSummary } from '@amizu/contract';
 import { useState } from 'react';
-import { listWorks, photoUrl } from './api.ts';
+import { listWorks } from './api.ts';
 import { Icon } from './icons.tsx';
 import { SOURCE_KINDS, STATUSES } from './labels.ts';
-import { Link, LoadFailed, Loading, Stitches } from './parts.tsx';
+import { Link, LoadFailed, Loading, OfflineNote, Stitches } from './parts.tsx';
+import { Photo } from './photo.tsx';
 import { useLoaded } from './use-loaded.ts';
 
 const FILTERS: [Status | null, string][] = [
@@ -56,7 +57,8 @@ export function WorkList() {
         </main>
       )}
       <footer>
-        <Link to="/works/new" className="button">
+        <OfflineNote>登録は、つながってからできます。</OfflineNote>
+        <Link to="/works/new" online className="button">
           <Icon name="plus" />
           作品を登録
         </Link>
@@ -92,7 +94,7 @@ const Cover = ({ work: { id, cover } }: { work: WorkSummary }) =>
       <Icon name="camera" size={32} />
     </span>
   ) : (
-    <img className="cover" src={photoUrl(id, cover)} alt="" loading="lazy" />
+    <Photo className="cover" workId={id} id={cover} alt="" lazy />
   );
 
 export const StatusBadge = ({ status }: { status: Status }) => (

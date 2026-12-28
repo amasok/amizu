@@ -1,9 +1,20 @@
 import { LOGIN, type Passkey, type Token, TOKEN } from '@amizu/contract';
 import { useState } from 'react';
 import { AddPasskey } from './add-passkey.tsx';
-import { getSettings, logoutOthers, messageOf, removePasskey, revokeToken } from './api.ts';
+import {
+  currentHold,
+  getSettings,
+  logoutOthers,
+  messageOf,
+  removePasskey,
+  revokeToken,
+  store,
+} from './api.ts';
 import { Icon } from './icons.tsx';
 import { DEVICES, SCOPES } from './labels.ts';
+import { useOffline } from './offline/connection.ts';
+import { askToPersist, isInstalled } from './offline/keep.ts';
+import { RESET_PATH } from './offline/version.ts';
 import { Alert, Header, Link, LoadFailed, Loading } from './parts.tsx';
 import { canUsePasskeys } from './passkey.ts';
 import { goBack } from './path.ts';
@@ -14,6 +25,21 @@ import { useLoaded } from './use-loaded.ts';
 
 export function Settings() {
   const { result, retry, setValue } = useLoaded(getSettings);
+  const isOffline = useOffline();
+  if (isOffline) {
+    return (
+      <>
+        <Header title="設定" back="/" />
+        <main>
+          <p>
+            エージェントとパスキーの設定は、つながってから使えます。ログアウトは圏外でもでき、この端末の控えはすぐに消えます。
+          </p>
+          <Copies />
+          <LogoutButton />
+        </main>
+      </>
+    );
+  }
   if (result.state !== 'ready') {
     return (
       <>
@@ -48,6 +74,7 @@ export function Settings() {
             まで、全員の合計）
           </p>
         </section>
+        <Copies />
         <h2>ログイン</h2>
         <p className="address">{email}</p>
         <Passkeys
@@ -264,6 +291,63 @@ function LogoutOthers() {
         />
       )}
     </>
+  );
+}
+
+const loadCopies = async () => {
+  const hold = currentHold();
+  const held = hold && (await store.held(hold));
+  return held && { works: held.works.size, bytes: held.bytes };
+};
+const loadPersisted = async () => {
+  try {
+    return await navigator.storage.persisted();
+  } catch {
+    return false;
+  }
+};
+
+/** この端末に残している控えと、消えにくくする方法 */
+function Copies() {
+  const { result } = useLoaded(loadCopies);
+  const { result: persisted, setValue } = useLoaded(loadPersisted);
+  const [message, setMessage] = useState('');
+  const copies = result.state === 'ready' ? result.value : null;
+  const persist = async () => {
+    const done = await askToPersist();
+    setValue(done);
+    setMessage(
+      done
+        ? '消えにくくしました。'
+        : 'このブラウザでは変えられませんでした。ホーム画面に置くと、消えにくくなります。',
+    );
+  };
+  return (
+    <section className="storage">
+      <h2>圏外で見る</h2>
+      <p>
+        {result.state === 'loading'
+          ? '控えを調べています…'
+          : copies
+            ? `作品 ${String(copies.works)} つを、この端末に残しています（${bytesText(copies.bytes)}）。圏外でも、見ることと印刷ができます。`
+            : 'この端末には控えを残せません。圏外では見られません。'}
+      </p>
+      {!isInstalled() && (
+        <small>
+          しばらく使わないと、ブラウザが控えを消すことがあります。ホーム画面に置くと消えにくくなります。iPhone
+          では Safari の共有から「ホーム画面に追加」を選び、開いてからもう一度ログインします。
+        </small>
+      )}
+      {copies && persisted.state === 'ready' && !persisted.value && (
+        <button type="button" className="button secondary" onClick={() => void persist()}>
+          控えを消えにくくする
+        </button>
+      )}
+      {message && <small role="status">{message}</small>}
+      <small>
+        画面の様子がおかしいときは、<a href={RESET_PATH}>画面をサーバーから読み込み直せます</a>。
+      </small>
+    </section>
   );
 }
 

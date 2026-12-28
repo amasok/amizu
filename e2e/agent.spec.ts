@@ -109,10 +109,13 @@ test('別のタブで人が替わったら、前の人の画面からは保存�
   await tab.goto('/settings');
   await button(tab, 'ログアウト').click();
   await expect(title(tab, 'amizu')).toBeVisible();
+  // ログアウトは、ほかのタブにもすぐに伝わる
+  const over = page.getByRole('dialog', { name: 'ログイン' });
+  await expect(over).toContainText('ログインが切れました');
+  await button(page, 'ログインせずに戻る').click();
   await signIn(tab, 'agent-5@example.com');
 
   await button(page, '登録する').click();
-  const over = page.getByRole('dialog', { name: 'ログイン' });
   await expect(over).toContainText('ほかの人に替わっています');
   await button(page, 'ログインせずに戻る').click();
   await expect(name).toHaveValue('前の人の作品');

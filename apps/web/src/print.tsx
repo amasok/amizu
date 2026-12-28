@@ -7,12 +7,12 @@ import {
   STITCH_NAMES,
   summarizeMaterials,
 } from '@amizu/pattern';
-import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { photoUrl } from './api.ts';
 import { guideOf, marksOf, yarnNotes } from './chart-text.ts';
 import { ChartDrawing } from './chart.tsx';
 import { Icon } from './icons.tsx';
+import { photoUrl } from './offline/photos.ts';
 import { Header, LoadFailed, Loading } from './parts.tsx';
 import { loadWorkAndPattern, patternKey } from './pattern-data.ts';
 import { assemblySteps, MODES, STUFFINGS, toolsText } from './pattern-text.ts';
@@ -297,13 +297,13 @@ const Solid = ({ picture, name }: { picture: Picture; name: string }) =>
 
 /** 写真 1 枚を待つ長さ。これを過ぎたら、写真を入れずに進む */
 const PHOTO_WAIT = 15_000;
-const isReady = async (image: HTMLImageElement) => {
+const inTime = async (reading: Promise<unknown>) => {
   let timer: number | undefined;
   const late = new Promise<false>((resolve) => {
     timer = window.setTimeout(resolve, PHOTO_WAIT, false);
   });
   const ready = await Promise.race([
-    image.decode().then(
+    reading.then(
       () => true,
       () => false,
     ),
@@ -316,6 +316,8 @@ const isReady = async (image: HTMLImageElement) => {
 function PrintSet(props: { work: Work; version: Version; pattern: Pattern; back: string }) {
   const { work, version, pattern, back } = props;
   const [off, setOff] = useState<ReadonlySet<SectionId>>(new Set());
+  /** 読めた写真の URL */
+  const [urls, setUrls] = useState<ReadonlyMap<string, string>>(new Map());
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [heights, setHeights] = useState<Heights | null>(null);
@@ -332,6 +334,22 @@ function PrintSet(props: { work: Work; version: Version; pattern: Pattern; back:
   const hasSolid = picture.state !== 'failed';
   const photos = off.has('photos') ? [] : chosenPhotos(work.photos, failed, hasSolid ? 1 : 2);
   const shownPhotos = photos.map(({ id }) => id).join();
+  useEffect(() => {
+    let current = true;
+    for (const id of shownPhotos.split(',').filter(Boolean)) {
+      photoUrl(work.id, id).then(
+        (url) => {
+          if (current) setUrls((before) => new Map(before).set(id, url));
+        },
+        () => {
+          if (current) setFailed((before) => new Set(before).add(id));
+        },
+      );
+    }
+    return () => {
+      current = false;
+    };
+  }, [work.id, shownPhotos]);
   const shownBrief = off.has('materials') ? '' : brief;
   useLayoutEffect(() => {
     if (measured.current) setHeights(measure(measured.current));
@@ -381,6 +399,16 @@ function PrintSet(props: { work: Work; version: Version; pattern: Pattern; back:
       )
     : [];
 
+  /** 紙に置いた写真を、絵になるまで待つ */
+  const showPhoto = async (image: HTMLImageElement, id: string) => {
+    if (!image.src) {
+      const url = await photoUrl(work.id, id);
+      flushSync(() => {
+        setUrls((before) => new Map(before).set(id, url));
+      });
+    }
+    await image.decode();
+  };
   const print = async () => {
     setBusy(true);
     const lost = new Set(failed);
@@ -389,7 +417,9 @@ function PrintSet(props: { work: Work; version: Version; pattern: Pattern; back:
       const images = [
         ...(papers.current?.querySelectorAll<HTMLImageElement>('img[data-photo]') ?? []),
       ];
-      const ready = await Promise.all(images.map(isReady));
+      const ready = await Promise.all(
+        images.map((image) => inTime(showPhoto(image, image.dataset['photo'] ?? ''))),
+      );
       if (!isMounted()) return;
       images.forEach((image, i) => {
         if (!ready[i]) lost.add(image.dataset['photo'] ?? '');
@@ -400,7 +430,7 @@ function PrintSet(props: { work: Work; version: Version; pattern: Pattern; back:
       });
     }
     const solid = papers.current?.querySelector<HTMLImageElement>('img:not([data-photo])');
-    if (solid) await isReady(solid);
+    if (solid) await inTime(solid.decode());
     if (!isMounted()) return;
     flushSync(() => {
       setBusy(false);
@@ -415,7 +445,7 @@ function PrintSet(props: { work: Work; version: Version; pattern: Pattern; back:
   const head = (
     <header className="paper-head">
       {photos.map(({ id }) => (
-        <img key={id} data-photo={id} src={photoUrl(work.id, id)} alt={`${work.name}の写真`} />
+        <img key={id} data-photo={id} src={urls.get(id)} alt={`${work.name}の写真`} />
       ))}
       {!off.has('photos') && <Solid picture={picture} name={work.name} />}
       <div>

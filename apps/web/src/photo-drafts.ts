@@ -4,7 +4,7 @@ import { ApiError, lostBy, messageOf } from './api.ts';
 /** 登録と編集の画面で並べている写真。`content` があるものは、まだ送っていない */
 export interface PhotoDraft {
   id: string;
-  /** 見本の URL */
+  /** 選んだ写真の見本の URL。送ってある写真では空 */
   url: string;
   view: PhotoView;
   note: string;
@@ -23,10 +23,10 @@ export interface PhotoDrafts {
   removed: string[];
 }
 
-export const draftsOf = (photos: Photo[], urlOf: (id: string) => string): PhotoDrafts => ({
+export const draftsOf = (photos: Photo[]): PhotoDrafts => ({
   photos: photos.map((photo) => ({
     ...photo,
-    url: urlOf(photo.id),
+    url: '',
     savedView: photo.view,
     fileName: '',
   })),

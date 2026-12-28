@@ -7,12 +7,14 @@ import {
   type Work,
 } from '@amizu/contract';
 import { type SubmitEvent, useState } from 'react';
-import { changePhoto, getWork, messageOf, photoUrl, removePhoto } from './api.ts';
+import { changePhoto, getWork, messageOf, removePhoto } from './api.ts';
 import { TextField } from './fields.tsx';
 import { Icon } from './icons.tsx';
 import { PHOTO_VIEWS } from './labels.ts';
-import { Alert, Link, LoadFailed, Loading } from './parts.tsx';
+import { useOffline } from './offline/connection.ts';
+import { Alert, Link, LoadFailed, Loading, OfflineNote } from './parts.tsx';
 import { goBack, goTo } from './path.ts';
+import { Photo as Picture } from './photo.tsx';
 import { Sheet } from './sheet.tsx';
 import { useLoaded } from './use-loaded.ts';
 import { useMounted } from './use-mounted.ts';
@@ -54,6 +56,7 @@ const Bar = ({ workId, title }: { workId: string; title: string }) => (
 
 function Viewer(props: { work: Work; photoId: string; onChange: (work: Work) => void }) {
   const { work, onChange } = props;
+  const isOffline = useOffline();
   const [open, setOpen] = useState<'details' | 'remove' | null>(null);
   const index = work.photos.findIndex(({ id }) => id === props.photoId);
   const photo = work.photos[index];
@@ -79,7 +82,7 @@ function Viewer(props: { work: Work; photoId: string; onChange: (work: Work) => 
         title={`${view}（${String(index + 1)} / ${String(work.photos.length)}）`}
       />
       <main>
-        <img src={photoUrl(work.id, photo.id)} alt={`${work.name}の${view}の写真`} />
+        <Picture workId={work.id} id={photo.id} alt={`${work.name}の${view}の写真`} />
         {photo.note && <p>{photo.note}</p>}
       </main>
       <div className="viewer-actions">
@@ -92,14 +95,16 @@ function Viewer(props: { work: Work; photoId: string; onChange: (work: Work) => 
               label={`${String(at + 1)} 枚目、${PHOTO_VIEWS[one.view]}`}
               current={one.id === photo.id}
             >
-              <img src={photoUrl(work.id, one.id)} alt="" loading="lazy" />
+              <Picture workId={work.id} id={one.id} alt="" />
             </Link>
           ))}
         </nav>
+        <OfflineNote>直すのは、つながってからできます。</OfflineNote>
         <div className="columns">
           <button
             type="button"
             className="button"
+            disabled={isOffline}
             onClick={() => {
               setOpen('details');
             }}
@@ -109,6 +114,7 @@ function Viewer(props: { work: Work; photoId: string; onChange: (work: Work) => 
           <button
             type="button"
             className="button"
+            disabled={isOffline}
             onClick={() => {
               setOpen('remove');
             }}
@@ -160,6 +166,7 @@ function DetailsSheet(props: {
   const [note, setNote] = useState(props.photo.note);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const isOffline = useOffline();
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
     if (busy) return;
@@ -205,7 +212,8 @@ function DetailsSheet(props: {
           onChange={setNote}
         />
         {message && <Alert>{message}</Alert>}
-        <button type="submit" className="button" disabled={busy}>
+        <OfflineNote>保存は、つながってからできます。</OfflineNote>
+        <button type="submit" className="button" disabled={busy || isOffline}>
           保存する
         </button>
         <button type="button" className="button secondary" disabled={busy} onClick={props.onClose}>
@@ -224,6 +232,7 @@ function RemoveSheet(props: {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const isMounted = useMounted();
+  const isOffline = useOffline();
   const remove = async () => {
     setBusy(true);
     setMessage('');
@@ -240,7 +249,12 @@ function RemoveSheet(props: {
       <h2>この写真を外しますか</h2>
       <p>元に戻せません。</p>
       {message && <Alert>{message}</Alert>}
-      <button type="button" className="button danger" disabled={busy} onClick={() => void remove()}>
+      <button
+        type="button"
+        className="button danger"
+        disabled={busy || isOffline}
+        onClick={() => void remove()}
+      >
         外す
       </button>
       <button type="button" className="button secondary" disabled={busy} onClick={props.onClose}>

@@ -1,3 +1,4 @@
+import { ComparePage } from './compare-page.tsx';
 import { MaterialsPage } from './materials.tsx';
 import { ConnectAgent } from './connect-agent.tsx';
 import { Header, Link } from './parts.tsx';
@@ -9,7 +10,7 @@ import { Versions } from './versions.tsx';
 import { WorkDetail } from './work-detail.tsx';
 import { EditWork, NewWork } from './work-form.tsx';
 import { WorkList } from './work-list.tsx';
-import { loadPrint, loadSolid, WithModule } from './with-module.tsx';
+import { loadPrint, WithModule } from './with-module.tsx';
 
 const NEW = /^\/works\/new(\/details)?$/;
 const WORK = /^\/works\/([0-9a-f-]+)(?:\/(edit)(\/details)?|\/photos\/([0-9a-f-]+))?$/;
@@ -51,13 +52,7 @@ function Page() {
         </WithModule>
       );
     }
-    if (page === 'compare') {
-      return (
-        <WithModule load={loadSolid} page={{ title: '見比べる', back: `/works/${workId}` }}>
-          {({ ComparePage }) => <ComparePage key={path} id={workId} number={shown} />}
-        </WithModule>
-      );
-    }
+    if (page === 'compare') return <ComparePage key={path} id={workId} number={shown} />;
     return (
       <WorkDetail
         key={workId}
