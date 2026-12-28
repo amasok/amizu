@@ -15,7 +15,9 @@ test('トークンを作る → 1 回だけ見える → エージェントが�
   await page.setViewportSize({ width: 320, height: 640 });
   await page.getByRole('link', { name: '設定' }).click();
   await page.getByRole('link', { name: 'エージェントをつなぐ' }).click();
-  await expect(page.getByRole('radio', { name: '見る、編み図を書く' })).toBeDisabled();
+  await expect(page.getByRole('radio', { name: '見るだけ' })).toBeChecked();
+  const write = page.getByRole('radio', { name: '見る、編み図を書く' });
+  await write.check();
   await button(page, 'トークンを作る').click();
   await expect(page.getByRole('alert')).toHaveText('名前を入れてください。');
   await page.getByLabel('名前', { exact: true }).fill('チャットのエージェント');
@@ -32,7 +34,7 @@ test('トークンを作る → 1 回だけ見える → エージェントが�
 
   // もう見られない
   const row = page.getByRole('listitem').filter({ hasText: 'チャットのエージェント' });
-  await expect(row).toContainText('見るだけ');
+  await expect(row).toContainText('見る、編み図を書く');
   await expect(row).toContainText('まだ使っていません、あと 90 日');
   expect(await page.content()).not.toContain(secret);
   await page.goForward();

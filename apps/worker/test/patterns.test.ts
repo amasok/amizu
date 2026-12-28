@@ -7,11 +7,14 @@ import {
   workSchema,
 } from '@amizu/contract';
 import { parsePattern } from '@amizu/pattern';
+import { applyD1Migrations, reset } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { Agent, bear } from './support/agent.ts';
 import { gated } from './support/gated.ts';
 import { count, outcome, type Person, Server } from './support/server.ts';
+
+const HOUR = 60 * 60 * 1000;
 
 async function setUp(settings: Partial<Env> = {}) {
   const server = new Server(settings);
@@ -48,6 +51,7 @@ describe('版の保存', () => {
       number: 1,
       reason: '写真から作った',
       by: 'agent',
+      agentName: 'ためし用',
       createdAt: server.time,
       confirmedAt: null,
     };
@@ -110,39 +114,39 @@ describe('版の保存', () => {
     expect(await count('pattern_versions')).toBe(0);
   });
 
-  it('壊れた編み図は、直す所を付けて断り、何も書かない', async () => {
-    const { a, work, agent } = await setUp();
-    const [head, ...others] = bear.parts;
-    const rounds = [
-      { yarn: 'A', ops: [{ st: 'sc', n: 6 }] },
-      { yarn: 'A', ops: [{ st: 'dec' }] },
-    ];
-    const result = await agent.save(work, 0, {
-      pattern: { ...bear, parts: [{ ...head, rounds, placements: [] }, ...others] },
-    });
-    expect(result).toMatchObject({ ok: false, reason: 'invalid_pattern', truncated: false });
-    expect(JSON.stringify(result)).toContain('"code":"stitch_mismatch"');
-    for (const pattern of [undefined, null, '{}', []]) {
-      expect(await agent.save(work, 0, { pattern })).toMatchObject(refused('invalid_pattern'));
-    }
-    expect((await read(a, work)).status).toBe('waiting');
-    expect(await storage()).toEqual([0, 0]);
-  });
-
   it('1 作品の版の数に上限がある', async () => {
-    const { work, agent } = await setUp();
+    const { server, work, agent } = await setUp();
     await agent.save(work, 0);
     await env.DB.prepare(
       `WITH RECURSIVE n (i) AS (SELECT 2 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
        INSERT INTO pattern_versions
-       SELECT work_id, i, reason, author_id, token_id, created_at, NULL, bytes, pattern
+       SELECT work_id, i, reason, author_id, token_id, token_name, created_at, NULL, bytes, pattern
        FROM pattern_versions, n`,
     )
       .bind(VERSION_LIMITS.perWork - 1)
       .run();
+    server.time += HOUR;
     expect(await agent.save(work, VERSION_LIMITS.perWork - 1)).toMatchObject({ ok: true });
     expect(await agent.save(work, VERSION_LIMITS.perWork)).toEqual(refused('too_many_versions'));
     expect(await count('pattern_versions')).toBe(VERSION_LIMITS.perWork);
+  });
+
+  it('1 時間に足せる版の数に、作品ごとの上限がある', async () => {
+    const { server, a, work, agent } = await setUp();
+    const { perHour } = VERSION_LIMITS;
+    for (let base = 0; base < perHour; base += 1) {
+      expect(await agent.save(work, base)).toMatchObject({ ok: true });
+      server.time += 1;
+    }
+    const limited = refused('too_many_requests');
+    expect(await agent.save(work, perHour)).toEqual(limited);
+    expect(await agent.save(await a.create(), 0)).toMatchObject({ ok: true });
+    // 初めの版から 1 時間たつと、1 つだけ書ける
+    server.time += HOUR - perHour - 1;
+    expect(await agent.save(work, perHour)).toEqual(limited);
+    server.time += 1;
+    expect(await agent.save(work, perHour)).toMatchObject({ ok: true });
+    expect(await agent.save(work, perHour + 1)).toEqual(limited);
   });
 
   it('アプリ全体の編み図の合計に上限がある。同時に来ても超えない', async () => {
@@ -167,7 +171,7 @@ describe('版の保存', () => {
   it('書いた版は、DB でも書き換えられない', async () => {
     const { work, agent } = await setUp();
     await agent.save(work, 0);
-    for (const column of ['reason', 'pattern', 'created_at', 'number']) {
+    for (const column of ['reason', 'pattern', 'token_name', 'created_at', 'number']) {
       const update = env.DB.prepare(`UPDATE pattern_versions SET ${column} = ${column}`).run();
       await expect(update).rejects.toThrow('append only');
     }
@@ -293,4 +297,37 @@ it('作品を消すと、その作品の版だけが消え、合計が減る', a
   const [counted, actual] = await storage();
   expect(counted).toBe(actual);
   expect(await list(a, other)).toHaveLength(1);
+});
+
+it('版の表を作り直す migration は、中身とトリガーを保ち、残っているトークンの名前を写す', async () => {
+  await reset();
+  await applyD1Migrations(env.DB, env.MIGRATIONS.slice(0, 5));
+  const pattern = JSON.stringify({ x: 1 });
+  await env.DB.batch(
+    [
+      `INSERT INTO users VALUES ('u', 'a@example.com', 1)`,
+      `INSERT INTO tokens VALUES ('h', 't', 'u', 'ためし用', 'read', 1, 2, NULL)`,
+      `INSERT INTO works (id, owner_id, visibility, status, version, name, source_kind, yarns,
+         hook_size, memo, created_at, updated_at)
+       VALUES ('w', 'u', 'private', 'waiting', 1, 'くま', 'crochet', '[]', '', '', 1, 1)`,
+      `INSERT INTO pattern_versions VALUES ('w', 1, 'r', 'u', 't', 5, 6, 4096, '${pattern}')`,
+      `INSERT INTO pattern_versions VALUES ('w', 2, 'r', 'u', 'gone', 7, NULL, 4096, '${pattern}')`,
+      `INSERT INTO pattern_versions VALUES ('w', 3, 'r', 'u', NULL, 8, NULL, 4096, '${pattern}')`,
+    ].map((sql) => env.DB.prepare(sql)),
+  );
+  await applyD1Migrations(env.DB, env.MIGRATIONS);
+  const rows = await env.DB.prepare(
+    'SELECT number, token_name, created_at, confirmed_at, bytes, pattern FROM pattern_versions',
+  ).raw();
+  expect(rows).toEqual([
+    [1, 'ためし用', 5, 6, 4096, pattern],
+    [2, null, 7, null, 4096, pattern],
+    [3, null, 8, null, 4096, pattern],
+  ]);
+  expect(await storage()).toEqual([3 * 4096, 3 * 4096]);
+  await env.DB.prepare(`UPDATE pattern_versions SET confirmed_at = 9 WHERE number = 3`).run();
+  expect(await env.DB.prepare('SELECT status FROM works').first('status')).toBe('confirmed');
+  await env.DB.prepare('DELETE FROM works').run();
+  expect(await count('pattern_versions')).toBe(0);
+  expect(await storage()).toEqual([0, 0]);
 });

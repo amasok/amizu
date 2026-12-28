@@ -94,10 +94,7 @@ type Solving = {
   radius: number;
   natural: number;
   length: number;
-  moveRadius: number;
-  moveY: number;
 };
-const still = { moveRadius: 0, moveY: 0 };
 
 /**
  * 輪に編む部品の輪郭。`rings[0]` は編み始めの端、`rings[i]` は i 段目の終わり。
@@ -132,13 +129,13 @@ export const solveRings = (
   const first = targets[0];
   const gap = first === undefined || chain > 0 ? 0 : first.natural - first.length;
   const hole = opening > 0 ? opening : Math.max(0, gap);
-  const points: Solving[] = [{ y: 0, radius: hole, natural: hole, length: 0, ...still }];
+  const points: Solving[] = [{ y: 0, radius: hole, natural: hole, length: 0 }];
   let below = { y: 0, radius: hole };
   for (const { natural, length } of targets) {
     const radius = Math.min(Math.max(natural, below.radius - length, 0), below.radius + length);
     const slope = Math.min(1, Math.abs(radius - below.radius) / (length * GIVE));
     below = { y: below.y + length * Math.sqrt(1 - slope * slope), radius };
-    points.push({ ...below, natural, length, ...still });
+    points.push({ ...below, natural, length });
   }
   inflate(points, PRESSURE[stuffing]);
 
@@ -151,61 +148,89 @@ export const solveRings = (
   }));
 };
 
-/** 中の綿で外へ押し、目数の半径と段の間隔に戻すことを、決まった回数くり返す */
+/**
+ * 中の綿で外へ押し、目数の半径と段の間隔に戻すことを、決まった回数くり返す。
+ * Workers の Free プランの CPU 時間に収めるため、点ごとのオブジェクトを使わず、数の配列だけで計算する
+ */
 const inflate = (points: Solving[], pressure: number) => {
-  const first = points[0];
-  if (pressure === 0 || first === undefined || points.length < 2) return;
-  const closed = first.radius === 0;
-  const mean = points.reduce((sum, { length }) => sum + length, 0) / (points.length - 1);
-  const push = pressure * mean;
-  const link = (a: Solving, b: Solving) => {
-    const dr = b.radius - a.radius;
-    const dy = b.y - a.y;
-    const distance = Math.sqrt(dr * dr + dy * dy);
-    if (distance < 1e-9) return;
-    const k = (distance - b.length) / distance / 2;
-    a.radius += dr * k;
-    a.y += dy * k;
-    b.radius -= dr * k;
-    b.y -= dy * k;
-  };
+  const last = points.length - 1;
+  if (pressure === 0 || last < 1) return;
+  const radii = Float64Array.from(points, ({ radius }) => radius);
+  const ys = Float64Array.from(points, ({ y }) => y);
+  const naturals = Float64Array.from(points, ({ natural }) => natural);
+  const lengths = Float64Array.from(points, ({ length }) => length);
+  const mean = lengths.reduce((sum, length) => sum + length, 0) / last;
+  const closed = radii[0] === 0;
   for (let step = 0; step < STEPS; step += 1) {
-    // 動かす前の位置から、全部の点の動きを決める
-    for (let i = 0; i < points.length; i += 1) {
-      const point = points[i];
-      if (point === undefined) continue;
-      const before = points[i - 1] ?? point;
-      const after = points[i + 1] ?? point;
-      const dr = after.radius - before.radius;
-      const dy = after.y - before.y;
-      const length = Math.sqrt(dr * dr + dy * dy);
-      // 終わりの端は、糸で絞るか相手に縫い付けるので押さない
-      const free = i < points.length - 1 && length > 1e-9;
-      // 中心に近い目ほど面が狭いので、押す力も弱い。先がとがらない
-      const force = free ? (push * Math.min(1, 0.5 + point.radius / (8 * mean))) / length : 0;
-      point.moveRadius = dy * force;
-      point.moveY = -dr * force;
-    }
-    for (const point of points) {
-      point.radius += point.moveRadius;
-      point.y += point.moveY;
-      const gap = point.natural - point.radius;
-      point.radius += gap * (gap < 0 ? HOLD.stretched : HOLD.slack);
-    }
-    for (let i = 1; i < points.length; i += 1) {
-      const [a, b] = [points[i - 1], points[i]];
-      if (a !== undefined && b !== undefined) link(a, b);
-    }
-    for (let i = points.length - 1; i > 0; i -= 1) {
-      const [a, b] = [points[i - 1], points[i]];
-      if (a !== undefined && b !== undefined) link(a, b);
-    }
-    let floor = -Infinity;
-    for (const point of points) {
-      point.radius = Math.max(0, point.radius);
-      point.y = Math.max(point.y, floor);
-      floor = point.y;
-    }
-    if (closed) first.radius = 0;
+    push(radii, ys, naturals, pressure * mean, mean);
+    link(radii, ys, lengths);
+    settle(radii, ys);
+    if (closed) radii[0] = 0;
+  }
+  points.forEach((point, i) => {
+    point.radius = at(radii, i);
+    point.y = at(ys, i);
+  });
+};
+
+/** 番号は、いつも配列の中にある */
+const at = (values: Float64Array, i: number) => values[i] as number;
+
+/** 動かす前の位置から全部の点の動きを決めて、外へ押し、目数の半径へ戻す */
+const push = (
+  radii: Float64Array,
+  ys: Float64Array,
+  naturals: Float64Array,
+  strength: number,
+  mean: number,
+) => {
+  const last = radii.length - 1;
+  let [beforeRadius, beforeY] = [at(radii, 0), at(ys, 0)];
+  let [radius, y] = [beforeRadius, beforeY];
+  for (let i = 0; i <= last; i += 1) {
+    const afterRadius = i < last ? at(radii, i + 1) : radius;
+    const afterY = i < last ? at(ys, i + 1) : y;
+    const dr = afterRadius - beforeRadius;
+    const dy = afterY - beforeY;
+    const length = Math.sqrt(dr * dr + dy * dy);
+    // 終わりの端は、糸で絞るか相手に縫い付けるので押さない
+    const free = i < last && length > 1e-9;
+    // 中心に近い目ほど面が狭いので、押す力も弱い。先がとがらない
+    const force = free ? (strength * Math.min(1, 0.5 + radius / (8 * mean))) / length : 0;
+    const moved = radius + dy * force;
+    const gap = at(naturals, i) - moved;
+    radii[i] = moved + gap * (gap < 0 ? HOLD.stretched : HOLD.slack);
+    ys[i] = y - dr * force;
+    beforeRadius = radius;
+    beforeY = y;
+    radius = afterRadius;
+    y = afterY;
+  }
+};
+
+/** 隣の点との間を、編み始めから終わりへ、終わりから編み始めへと、段の高さに戻す */
+const link = (radii: Float64Array, ys: Float64Array, lengths: Float64Array) => {
+  const last = radii.length - 1;
+  for (let turn = 1; turn <= 2 * last; turn += 1) {
+    const i = turn <= last ? turn : 2 * last + 1 - turn;
+    const dr = at(radii, i) - at(radii, i - 1);
+    const dy = at(ys, i) - at(ys, i - 1);
+    const distance = Math.sqrt(dr * dr + dy * dy);
+    if (distance < 1e-9) continue;
+    const k = (distance - at(lengths, i)) / distance / 2;
+    radii[i - 1] = at(radii, i - 1) + dr * k;
+    ys[i - 1] = at(ys, i - 1) + dy * k;
+    radii[i] = at(radii, i) - dr * k;
+    ys[i] = at(ys, i) - dy * k;
+  }
+};
+
+/** 半径は 0 以上、高さは編み始めの側の点より下げない */
+const settle = (radii: Float64Array, ys: Float64Array) => {
+  let floor = -Infinity;
+  for (let i = 0; i < radii.length; i += 1) {
+    radii[i] = Math.max(0, at(radii, i));
+    floor = Math.max(at(ys, i), floor);
+    ys[i] = floor;
   }
 };

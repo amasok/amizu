@@ -4,14 +4,15 @@ import { line, VISIBLE } from './text.ts';
 export const VERSION_LIMITS = {
   /** 1 作品の版。足すだけで消せないので、多めにする */
   perWork: 200,
+  /** 1 作品で 1 時間に足せる版。エージェントが、くり返しを止められずに使い切らないため */
+  perHour: 20,
   reason: 300,
 } as const;
 
-/** 新しい版。`base` は元にした版の番号で、初めての版なら 0。`pattern` は `@amizu/pattern` で確かめる */
+/** 新しい版。`base` は元にした版の番号で、初めての版なら 0。編み図は `@amizu/pattern` で確かめる */
 export const saveVersionSchema = z.strictObject({
   base: z.int().min(0),
   reason: line(VERSION_LIMITS.reason).regex(VISIBLE),
-  pattern: z.unknown(),
 });
 export type SaveVersion = z.input<typeof saveVersionSchema>;
 
@@ -24,6 +25,8 @@ export const versionSchema = z.object({
   reason: z.string(),
   /** 書いたのが人か、トークンを使ったエージェントか */
   by: z.enum(['person', 'agent']),
+  /** エージェントが使ったトークンの名前。人が書いたか、名前が残っていなければ null */
+  agentName: z.string().nullable(),
   createdAt: z.int(),
   /** 確定した時刻。確定していなければ null */
   confirmedAt: z.int().nullable(),

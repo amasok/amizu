@@ -72,7 +72,6 @@ it('書く前に数えた行が、実際に書いた行と同じになる。読�
   expect(await rowsOf(() => agent.save(other, 1))).toEqual(same(4));
   for (const action of [
     () => agent.save(other, 1),
-    () => agent.save(other, 2, { pattern: {} }),
     () => a.send('GET', `/${other.id}/versions`),
     () => a.send('GET', `/${other.id}/versions/2`),
     () => confirm(1),

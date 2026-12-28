@@ -42,7 +42,7 @@ export function createApp(tools: LoginTools = TOOLS) {
     const expected = c.req.header(USER_HEADER);
     const reads = c.req.method === 'GET' && expected === undefined;
     if (!reads && expected !== session.userId) return failure(c, 409, 'other_user');
-    const author = { userId: session.userId, tokenId: null };
+    const author = { userId: session.userId, tokenId: null, tokenName: null };
     const { photos, works, patterns } = storesFor(c.env, author, now);
     c.set('session', session);
     c.set('photos', photos);

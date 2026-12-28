@@ -557,6 +557,19 @@ describe('大きな編み図', () => {
     expect(ms).toBeLessThan(3_000);
   });
 
+  it('頼めば、小さい編み図でも 1 目ずつの置き方を省く。寸法と置き方は同じ', () => {
+    const pattern = parsed(bear);
+    const [full, outline] = [
+      assemblePattern(pattern),
+      assemblePattern(pattern, { stitches: false }),
+    ];
+    expect([full.detail, outline.detail]).toEqual(['stitches', 'surface']);
+    expect(outline.shapes.every(({ stitches }) => stitches === null)).toBe(true);
+    const { shapes, detail } = outline;
+    expect({ ...full, shapes, detail }).toEqual(outline);
+    expect(outline.shapes.map(({ size }) => size)).toEqual(full.shapes.map(({ size }) => size));
+  });
+
   it('置く個数にも上限があり、省いた数を返す', () => {
     const wall = Array.from({ length: 50 }, () => [sc(60)]);
     const around = (to: string, count: number) =>

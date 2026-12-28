@@ -71,6 +71,7 @@ export const patternVersions = sqliteTable(
     reason: text().notNull(),
     authorId: text('author_id').notNull(),
     tokenId: text('token_id'),
+    tokenName: text('token_name'),
     createdAt: integer('created_at').notNull(),
     confirmedAt: integer('confirmed_at'),
     bytes: integer().notNull(),

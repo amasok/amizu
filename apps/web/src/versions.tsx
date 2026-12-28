@@ -4,7 +4,7 @@ import { getWork, listVersions } from './api.ts';
 import { ConfirmSheet } from './confirm-sheet.tsx';
 import { Header, Link, LoadFailed, Loading } from './parts.tsx';
 import { goBack } from './path.ts';
-import { momentText, WRITERS } from './pattern-text.ts';
+import { momentText, writerText } from './pattern-text.ts';
 import { useLoaded } from './use-loaded.ts';
 
 const load = async (id: string) => {
@@ -56,7 +56,7 @@ function Item(props: { workId: string; version: Version; isLatest: boolean }) {
       <div>
         <span className="written">
           <small>
-            {WRITERS[version.by]}、{momentText(version.createdAt, now)}
+            {writerText(version)}、{momentText(version.createdAt, now)}
           </small>
           {isLatest && <span className="badge current">いまの版</span>}
           {version.confirmedAt !== null && <span className="badge confirmed">確定</span>}

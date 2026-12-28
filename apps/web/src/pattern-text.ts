@@ -15,7 +15,9 @@ export const MODES: Record<Part['mode'], string> = {
   flat: '段ごとに裏返して、往復に編む（立ち上がりの鎖は目数に入れない）',
 };
 
-export const WRITERS: Record<Version['by'], string> = { agent: 'エージェント', person: '人' };
+/** 版を書いた人。トークンの名前は利用者が付けるので、かぎ括弧に入れて、ほかの文と分ける */
+export const writerText = ({ by, agentName }: Pick<Version, 'by' | 'agentName'>): string =>
+  by === 'person' ? '人' : agentName === null ? 'エージェント' : `エージェント「${agentName}」`;
 
 /** 「きのう 21:14」。端末の時刻で書く */
 export function momentText(time: number, now: number): string {

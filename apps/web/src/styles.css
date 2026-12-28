@@ -533,11 +533,6 @@ main.connect {
   background: var(--blue-soft);
 }
 
-.scopes label:has(:disabled) {
-  color: var(--text-soft);
-  cursor: default;
-}
-
 .scopes input {
   flex: none;
   width: 1.375rem;

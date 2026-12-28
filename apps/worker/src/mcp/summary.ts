@@ -1,0 +1,102 @@
+import {
+  assemblePattern,
+  type Pattern,
+  shapePart,
+  type Size,
+  stitchCounts,
+  summarizeMaterials,
+} from '@amizu/pattern';
+
+/** 1 回の要求で寸法を計算する大きさ。形の計算を、CPU 時間 (1 回 10 ms) に収めるため */
+export const SIZE_LIMITS = {
+  /** 段の合計。1 部品は 200 段までなので、部品 1 つなら必ず計算できる */
+  rounds: 200,
+  /** 組み立てる部品の個数 */
+  pieces: 60,
+} as const;
+
+const tenth = (value: number) => Math.round(value * 10) / 10;
+export const rounded = (size: Size): Size => ({
+  height: tenth(size.height),
+  width: tenth(size.width),
+  depth: tenth(size.depth),
+});
+
+const NOT_ASSEMBLED =
+  '大きい編み図なので、作品全体の寸法 (size) は計算していません。size が null の部品は、get_pattern で part を指定すると寸法が分かります';
+
+/**
+ * 編み図から計算した、個数・目数・寸法 (mm)。
+ * @param first 大きい編み図のときに、先に寸法を計算する部品
+ */
+export function summarize(pattern: Pattern, first: ReadonlySet<string> = new Set()) {
+  const { parts, yarns, accessories } = summarizeMaterials(pattern);
+  const pieces = new Map(parts.map(({ id, count }) => [id, count]));
+  const { sizes, size } = sizesOf(pattern, pieces, first);
+  return {
+    /** 付属品を除いた、作品の寸法 */
+    size,
+    parts: pattern.parts.map((part) => ({
+      id: part.id,
+      pieces: pieces.get(part.id) ?? 0,
+      size: sizes.get(part.id) ?? null,
+      stitches: stitchCounts(part),
+    })),
+    yarns: yarns.map(({ id, stitches }) => ({ id, stitches })),
+    accessories: accessories.map(({ id, count }) => ({ id, pieces: count })),
+    ...(size === null && { note: NOT_ASSEMBLED }),
+  };
+}
+
+function sizesOf(
+  pattern: Pattern,
+  pieces: ReadonlyMap<string, number>,
+  first: ReadonlySet<string>,
+): { sizes: Map<string, Size>; size: Size | null } {
+  const sum = (values: Iterable<number>) => [...values].reduce((total, value) => total + value, 0);
+  const rounds = sum(pattern.parts.map((part) => part.rounds.length));
+  if (rounds <= SIZE_LIMITS.rounds && sum(pieces.values()) <= SIZE_LIMITS.pieces) {
+    const { shapes, size } = assemblePattern(pattern, { stitches: false });
+    return {
+      sizes: new Map(shapes.map((shape) => [shape.part, rounded(shape.size)])),
+      size: rounded(size),
+    };
+  }
+  const sizes = new Map<string, Size>();
+  let left: number = SIZE_LIMITS.rounds;
+  const ordered = pattern.parts.toSorted(
+    (a, b) => Number(first.has(b.id)) - Number(first.has(a.id)),
+  );
+  for (const part of ordered) {
+    if (part.rounds.length > left) continue;
+    const shape = shapePart(pattern, part.id, { stitches: false });
+    if (shape === null) continue;
+    left -= part.rounds.length;
+    sizes.set(part.id, rounded(shape.size));
+  }
+  return { sizes, size: null };
+}
+
+/** 段の数が変わった部品に、ほかのものが付いているときの注意。付ける段の番号は、勝手に動かさない */
+export function movedPlacements(before: Pattern | null, after: Pattern): string[] {
+  const counts = new Map(before?.parts.map(({ id, rounds }) => [id, rounds.length]));
+  return after.parts.flatMap(({ id, rounds }) => {
+    const count = counts.get(id);
+    if (count === undefined || count === rounds.length) return [];
+    const attached = [...after.parts, ...after.accessories]
+      .filter(({ placements }) => placements.some(({ to }) => to === id))
+      .map((item) => item.id);
+    if (attached.length === 0) return [];
+    return [
+      `部品 ${id} の段が ${String(count)} から ${String(rounds.length)} に変わりました。付けている ${attached.join('・')} の placements の round は自動では動かないので、位置を確かめてください`,
+    ];
+  });
+}
+
+/** 前の版から中身が変わった部品の ID */
+export function changedParts(before: Pattern | null, after: Pattern): Set<string> {
+  const texts = new Map(before?.parts.map((part) => [part.id, JSON.stringify(part)]));
+  return new Set(
+    after.parts.filter((part) => texts.get(part.id) !== JSON.stringify(part)).map(({ id }) => id),
+  );
+}
