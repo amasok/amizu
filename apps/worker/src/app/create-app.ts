@@ -31,7 +31,7 @@ export function createApp(tools: LoginTools = TOOLS) {
   // 環境の名前は、デプロイが出した先を確かめるのに使う (tools/deploy/check-version.sh)
   app.get('/api/health', (c) => {
     const { APP_ENV: environment, APP_VERSION: version } = c.env;
-    return c.json<Health & { environment: string }>({ status: 'ok', version, environment });
+    return c.json<Health>({ status: 'ok', version, environment });
   });
 
   /** だれの要求かを確かめ、その人から見た作品と写真を渡す。確かめられなければ断る */

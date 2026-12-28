@@ -3,11 +3,11 @@ import { defineConfig, devices } from '@playwright/test';
 const PORT = 8890;
 const WORKER = `http://localhost:${String(PORT)}`;
 /** テストごとに別の人でログインする */
-const EMAILS = ['login', 'works', 'agent', 'patterns'].flatMap((name) =>
+const EMAILS = ['login', 'works', 'agent', 'patterns', 'charts'].flatMap((name) =>
   Array.from({ length: 10 }, (_, index) => `${name}-${String(index + 1)}@example.com`),
 );
 /** 見本の編み図を入れておく人 */
-const SAMPLES = EMAILS.filter((email) => email.startsWith('patterns-'));
+const SAMPLES = EMAILS.filter((email) => /^(patterns|charts)-/.test(email));
 
 export default defineConfig({
   testDir: 'e2e',

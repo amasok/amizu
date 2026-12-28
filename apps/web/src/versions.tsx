@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { getWork, listVersions } from './api.ts';
 import { ConfirmSheet } from './confirm-sheet.tsx';
 import { Header, Link, LoadFailed, Loading } from './parts.tsx';
-import { goBack } from './path.ts';
+import { goBackTo } from './path.ts';
 import { momentText, WRITERS } from './pattern-text.ts';
 import { useLoaded } from './use-loaded.ts';
 
@@ -99,7 +99,8 @@ function ConfirmLatest(props: { work: Work; latest: Version | undefined; onReloa
           work={work}
           number={latest.number}
           onConfirmed={() => {
-            goBack(`/works/${work.id}/pattern`);
+            // 前の版の画面から来ていても、確定した版を見せる
+            goBackTo(`/works/${work.id}/pattern`);
           }}
           onReload={props.onReload}
           onClose={() => {
