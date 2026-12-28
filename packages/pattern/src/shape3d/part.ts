@@ -192,8 +192,9 @@ const alignRows = (rows: Row[], rounds: RoundStitches, stitchMm: number, chain: 
   });
 };
 
-/** 輪にした鎖は、鎖の長さの穴を囲む。わは 0 */
-const holeRadius = (_start: Part['start'], _gauge: Gauge) => 0;
+/** 輪にした鎖の、穴の半径。わは 0 */
+const holeRadius = (start: Part['start'], { stitchMm }: Gauge) =>
+  start.type === 'chain-ring' ? (start.count * stitchMm) / (2 * Math.PI) : 0;
 
 /**
  * 部品 1 つの形。ない部品なら null。

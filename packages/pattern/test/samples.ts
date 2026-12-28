@@ -6,7 +6,7 @@ type Input = z.input<typeof patternSchema>;
 type Ops = readonly unknown[];
 type Round = Input['parts'][number]['rounds'][number];
 
-const round = (yarn: string, ...ops: Ops): Round => ({ yarn, ops });
+const round = (yarn: string, ...ops: Ops): Round => ({ yarn, ops: [...ops] });
 const sc = (n: number) => ({ st: 'sc' as const, n });
 const inc = { st: 'inc' as const };
 const dec = { st: 'dec' as const };
@@ -143,7 +143,7 @@ export const motif: Input = {
     {
       id: 'flower',
       name: '花',
-      start: ring,
+      start: { type: 'chain-ring', count: 8 },
       mode: 'joined',
       stuffing: 'none',
       rounds: [

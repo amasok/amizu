@@ -1,7 +1,9 @@
 import { expect, describe, it } from 'vitest';
 import {
   describePart,
+  describePlacements,
   expandPart,
+  groupRounds,
   parsePattern,
   PATTERN_LIMITS,
   summarizeMaterials,
@@ -133,7 +135,7 @@ describe('くま', () => {
 describe('平らなモチーフ', () => {
   it('鎖編みも 1 目に数える', () => {
     expect(table(motif, 'flower')).toEqual([
-      [16, 'わの中に細編み 16'],
+      [16, '鎖 8 目を輪にして、その中に細編み 16'],
       [32, '（長編み 1、鎖編み 1）×16'],
       [48, '（1 目とばす、1 目に長編み 5、1 目とばす、細編み 1）×8'],
     ]);
@@ -313,4 +315,101 @@ it('付ける相手が複数あれば、部品も付属品も相手の個数を�
 it('ない部品は null を返す', () => {
   expect(expandPart(parsed(bear), 'tail')).toBeNull();
   expect(describePart(parsed(bear), 'tail')).toBeNull();
+});
+
+describe('表に出す形', () => {
+  const groups = (input: unknown, part: string) =>
+    groupRounds(describePart(parsed(input), part) ?? []).map(({ round, last, mark }) => [
+      round,
+      last,
+      mark,
+    ]);
+
+  it('同じ編み方の段をまとめ、色替えの段で分ける', () => {
+    expect(groups(bear, 'head')).toEqual([
+      [1, 1, 'sc'],
+      ...[2, 3, 4, 5, 6].map((round) => [round, round, 'inc']),
+      [7, 12, 'sc'],
+      ...[13, 14, 15].map((round) => [round, round, 'dec']),
+    ]);
+    // 6・7 段目はベージュ、8〜10 段目は茶。目数と編み方は同じ
+    expect(groups(bear, 'body').slice(5, 7)).toEqual([
+      [6, 7, 'sc'],
+      [8, 10, 'sc'],
+    ]);
+    // 段の途中で替える段は、毎段に注記があるのでまとめない
+    const mixed = [
+      { st: 'sc', n: 3 },
+      { st: 'sc', n: 3, yarn: 'B' },
+    ];
+    expect(groups(single({ rounds: [[{ st: 'sc', n: 6 }], mixed, mixed] }), 'p')).toHaveLength(3);
+  });
+
+  it('段を代表する記号', () => {
+    expect(groups(motif, 'flower').map(([, , mark]) => mark)).toEqual(['sc', 'dc', 'dc']);
+    // 目数は合わなくても、記号は段ごとに決まる
+    const rounds = [
+      [{ st: 'ch', n: 6 }],
+      [{ st: 'ch' }, { together: 2, st: 'sc' }, { skip: 4 }],
+      [{ together: 2, st: 'dc' }],
+      [
+        { st: 'sc', n: 2 },
+        { repeat: 2, ops: [{ st: 'inc' }] },
+      ],
+      [{ same: [{ st: 'sc', n: 3 }] }],
+      [{ same: [{ st: 'dc', n: 5 }] }],
+    ];
+    const unchecked = { ...bear, ...single({ rounds }) } as unknown as Pattern;
+    const marks = describePart(unchecked, 'p')?.map(({ mark }) => mark);
+    expect(marks).toEqual(['ch', 'dec', 'dc', 'inc', 'inc', 'dc']);
+  });
+
+  it('輪にした鎖には、いくつでも編み入れられる', () => {
+    const start = { type: 'chain-ring', count: 4 } as const;
+    const input = single({ start, rounds: [[{ st: 'dc', n: 12 }], [{ st: 'sc', n: 12 }]] });
+    const pattern = parsed(input);
+    expect(expandPart(pattern, 'p')).toMatchObject({
+      start,
+      rounds: [{ stitches: Array.from({ length: 12 }, () => ({ st: 'dc', into: [] })) }, {}],
+    });
+    expect(describePart(pattern, 'p')?.[0]).toMatchObject({
+      change: null,
+      text: '鎖 4 目を輪にして、その中に長編み 12',
+    });
+    for (const op of [{ st: 'inc' }, { skip: 1 }]) {
+      const result = parsePattern(single({ start, rounds: [[op]] }));
+      expect(result.ok ? [] : result.issues.map(({ code }) => code)).toContain('not_in_ring');
+    }
+    expect(parsePattern(single({ start: { ...start, count: 1 }, rounds: [] })).ok).toBe(false);
+  });
+
+  it('付ける所は、相手と段ごとにまとめ、左右の組を 1 つにする', () => {
+    const pattern = parsed(bear);
+    const at = (angle: number, more: object = {}) => ({
+      to: 'head',
+      round: 9,
+      angle,
+      tilt: 0,
+      note: '',
+      ...more,
+    });
+    expect(describePlacements(pattern, [at(-22), at(22), at(0)])).toEqual([
+      '頭の 9 段目、左右 22 度・正面',
+    ]);
+    expect(
+      describePlacements(pattern, [
+        at(180),
+        at(-180),
+        at(30, { tilt: 15 }),
+        at(-30),
+        at(-40, { round: 2, note: '綿を詰める前' }),
+        at(0, { to: 'body' }),
+      ]),
+    ).toEqual([
+      '頭の 9 段目、背面・背面・右 30 度、傾き 15 度・左 30 度',
+      '頭の 2 段目、左 40 度（綿を詰める前）',
+      '胴の 9 段目、正面',
+    ]);
+    expect(describePlacements(pattern, [])).toEqual([]);
+  });
 });

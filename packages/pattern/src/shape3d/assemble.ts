@@ -153,14 +153,17 @@ const joinEnds = (
 ): Joint => {
   const [wide, wideChild] = [radiusOf(parent), radiusOf(child)];
   const rim = (rings: typeof parent.rings, at: End) => levelFrom(rings, at, 0).ring;
+  // 太さがほとんど変わらない筒を、いちばん太い所まで沈めないように、少し細い所で止める
   const contact = Math.min(
     Math.max(
       meanRadius(rim(parent.rings, end)),
       meanRadius(rim(child.rings, 'finish')),
       SEWN * Math.min(wide, wideChild),
+      // 端より手前の段なら、その段まで重ねる
+      meanRadius(parent.rings[placement.round] ?? rim(parent.rings, end)),
     ),
-    wide,
-    wideChild,
+    0.9 * wide,
+    0.9 * wideChild,
   );
   const depth = Math.min(
     levelFrom(parent.rings, end, contact).depth +
@@ -295,7 +298,10 @@ const linksTo = (items: readonly { placements: readonly Placement[] }[]) => {
   return links;
 };
 
-/** 端に 1 つだけ付ける、細すぎない部品は、軸をそろえる。そうでなければ null */
+/**
+ * 軸をそろえて付ける端。頭と胴のように、端か、相手と同じくらい太くて端の丸みに 1 つだけ付ける部品。
+ * ほかは null で、面の途中に付ける
+ */
 const sharedEnd = (
   parentPart: Part,
   parent: PartShape,
@@ -304,14 +310,17 @@ const sharedEnd = (
   { round }: Placement,
 ): End | null => {
   if (parent.form !== 'tube' || child.form !== 'tube') return null;
-  const end = round === parentPart.rounds.length ? 'finish' : round === 1 ? 'start' : null;
-  if (end === null) return null;
   const alone =
     childPart.placements.filter((other) => other.to === parentPart.id && other.round === round)
       .length === 1;
-  const ring = end === 'finish' ? parent.rings.at(-1) : parent.rings[1];
-  const wide = ring === undefined ? 0 : meanRadius(ring);
-  return alone && radiusOf(child) >= 0.6 * wide ? end : null;
+  const ring = parent.rings[round];
+  if (!alone || ring === undefined) return null;
+  const size = radiusOf(child);
+  const edge = round === parentPart.rounds.length ? 'finish' : round === 1 ? 'start' : null;
+  if (edge !== null) return size >= 0.6 * meanRadius(ring) ? edge : null;
+  if (size < 0.8 * radiusOf(parent)) return null;
+  const [, along] = contactAt(parent, round, 0, 1).normal;
+  return Math.abs(along) < 0.5 ? null : along > 0 ? 'finish' : 'start';
 };
 
 /** 立てると真横からしか見えない平らな円は、表を正面に向ける */

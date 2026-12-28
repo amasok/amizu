@@ -65,6 +65,11 @@ export const collectIssues = () => {
       message: where === '' ? message : `${where}: ${message}`,
     });
   };
-  return { add, result: () => ({ issues, truncated }) };
+  return {
+    add,
+    /** もう 1 つでも見つかれば、続きがあると知らせて終わってよい */
+    full: () => truncated,
+    result: () => ({ issues, truncated }),
+  };
 };
 export type Collector = ReturnType<typeof collectIssues>;

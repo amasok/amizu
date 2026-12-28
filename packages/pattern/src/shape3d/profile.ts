@@ -105,12 +105,14 @@ export const solveRings = (
   const perimeter = (count: number) => count * stitchMm;
   const chain = start.type === 'chain' ? perimeter(start.count) : 0;
   const thin = stitchMm * 0.25;
+  // 鎖の両側に編んだ 1 段目は、平らに広がる。その分、まっすぐな所は鎖より短い
+  const turn = 2 * Math.PI * (rounds[0]?.height ?? 0);
   let along = 0;
   const sized = rounds.map(({ count, height }) => {
     along += height;
     const around = perimeter(count);
     const wanted = chain * Math.exp((-ROUNDING[stuffing] * along) / Math.max(chain, stitchMm));
-    const straight = Math.min(wanted, around / 2);
+    const straight = Math.max(0, Math.min(wanted, (around - turn) / 2));
     const natural = (around - 2 * straight) / (2 * Math.PI);
     return { straight, natural: chain > 0 ? Math.max(natural, thin) : natural, length: height };
   });
@@ -125,9 +127,8 @@ export const solveRings = (
   const points: Solving[] = [{ y: 0, radius: hole, natural: hole, length: 0 }];
   let below = { y: 0, radius: hole };
   for (const { natural, length } of targets) {
-    const reach = length * GIVE;
-    const radius = Math.min(Math.max(natural, below.radius - reach, 0), below.radius + reach);
-    const slope = Math.min(1, Math.abs(radius - below.radius) / reach);
+    const radius = Math.min(Math.max(natural, below.radius - length, 0), below.radius + length);
+    const slope = Math.min(1, Math.abs(radius - below.radius) / (length * GIVE));
     below = { y: below.y + length * Math.sqrt(1 - slope * slope), radius };
     points.push({ ...below, natural, length });
   }

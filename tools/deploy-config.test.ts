@@ -20,6 +20,8 @@ const textOf = (env: string, name: string) => {
 const ROWS_PER_DAY = 3_000;
 /** 写真の合計 (バイト) */
 const PHOTO_BYTES = 1_000_000_000;
+/** 編み図の合計 (バイト)。D1 の Free プランは、1 つの DB で 500 MB まで。残りは、ほかの表と索引の分 */
+const PATTERN_BYTES = 400_000_000;
 /** 本番と開発環境で送ってよいメール。Resend の枠を、ほかのアプリと分け合う */
 const MAILS = { development: ['5', '50'], production: ['10', '200'] };
 /** すべての環境の上限の合計 */
@@ -96,6 +98,12 @@ describe('デプロイ用の設定', () => {
     // 100 行は、数えずに書く分の余裕
     expect(rows[0] + rows[1]).toBeLessThanOrEqual(ROWS_PER_DAY - 100);
     expect(bytes).toBeLessThanOrEqual(PHOTO_BYTES);
+  });
+
+  it.each(environments)('%s の編み図の合計が、D1 の 1 つの DB に収まる', (env) => {
+    const bytes = Number(textOf(env, 'PATTERN_STORAGE_LIMIT'));
+    expect(bytes).toBeGreaterThan(0);
+    expect(bytes).toBeLessThanOrEqual(PATTERN_BYTES);
   });
 
   it('回数の上限を、ほかの環境やほかの上限と分けて数えている', () => {

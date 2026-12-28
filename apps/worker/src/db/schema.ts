@@ -63,6 +63,27 @@ export const photoStorage = sqliteTable('photo_storage', {
   bytes: integer().notNull(),
 });
 
+export const patternVersions = sqliteTable(
+  'pattern_versions',
+  {
+    workId: text('work_id').notNull(),
+    number: integer().notNull(),
+    reason: text().notNull(),
+    authorId: text('author_id').notNull(),
+    tokenId: text('token_id'),
+    createdAt: integer('created_at').notNull(),
+    confirmedAt: integer('confirmed_at'),
+    bytes: integer().notNull(),
+    pattern: text().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.workId, table.number] })],
+);
+
+export const patternStorage = sqliteTable('pattern_storage', {
+  id: integer().primaryKey(),
+  bytes: integer().notNull(),
+});
+
 export const emailCodes = sqliteTable('email_codes', {
   email: text().primaryKey(),
   codeHmac: text('code_hmac').notNull(),

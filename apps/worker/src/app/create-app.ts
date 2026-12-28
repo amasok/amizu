@@ -5,6 +5,7 @@ import { sessionToken } from '../auth/cookies.ts';
 import { accountRoutes, loginRoutes, type LoginTools } from '../auth/routes.ts';
 import { findSession } from '../auth/sessions.ts';
 import { mcpRoutes } from '../mcp/routes.ts';
+import { patternsRoutes } from '../patterns/routes.ts';
 import { photosRoutes, signedPhotosRoutes } from '../photos/routes.ts';
 import { tokensRoutes } from '../tokens/routes.ts';
 import { worksRoutes } from '../works/routes.ts';
@@ -41,10 +42,12 @@ export function createApp(tools: LoginTools = TOOLS) {
     const expected = c.req.header(USER_HEADER);
     const reads = c.req.method === 'GET' && expected === undefined;
     if (!reads && expected !== session.userId) return failure(c, 409, 'other_user');
-    const { photos, works } = storesFor(c.env, session.userId, now);
+    const author = { userId: session.userId, tokenId: null };
+    const { photos, works, patterns } = storesFor(c.env, author, now);
     c.set('session', session);
     c.set('photos', photos);
     c.set('works', works);
+    c.set('patterns', patterns);
     return next();
   });
 
@@ -56,6 +59,7 @@ export function createApp(tools: LoginTools = TOOLS) {
   app.route('/api/tokens', tokensRoutes(now));
   app.route('/api/works', worksRoutes());
   app.route('/api/works', photosRoutes());
+  app.route('/api/works', patternsRoutes());
 
   // この 2 つは、ログインの Cookie を見ない
   app.route('/mcp', mcpRoutes(now));

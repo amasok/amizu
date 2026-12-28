@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { versionSchema } from './patterns.ts';
 import { photoSchema } from './photos.ts';
 import { line, millimeters, TEXT, VISIBLE } from './text.ts';
 
@@ -113,6 +114,8 @@ export const workSchema = z.object({
   ...state,
   version: z.int().min(1),
   photos: z.array(photoSchema),
+  /** いちばん新しい編み図の版。まだなければ null */
+  latestVersion: versionSchema.pick({ number: true, createdAt: true }).nullable(),
 });
 export type Work = z.infer<typeof workSchema>;
 

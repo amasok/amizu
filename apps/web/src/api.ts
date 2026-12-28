@@ -17,6 +17,8 @@ import {
   PHOTO_LIMITS,
   photoSchema,
   type PhotoDetails,
+  type PatternVersion,
+  patternVersionSchema,
   type PhotoView,
   type Session,
   sessionSchema,
@@ -24,6 +26,10 @@ import {
   settingsSchema,
   TOKEN,
   type UpdateWork,
+  type Version,
+  VERSION_LIMITS,
+  versionListSchema,
+  versionSchema,
   USER_HEADER,
   type Visibility,
   type Work,
@@ -44,6 +50,10 @@ const MESSAGES: Record<Failure, string> = {
   too_many_works: `登録できる作品は、1 人 ${String(LIMITS.worksPerPerson)} 個までです。`,
   too_many_photos: `写真は、1 つの作品に ${String(PHOTO_LIMITS.perWork)} 枚までです。`,
   storage_full: 'アプリ全体で保存できる写真の量を使い切りました。使わない写真を外してください。',
+  newer_version: '新しい版ができています。開き直して、確かめてから確定してください。',
+  too_many_versions: `編み図の版は、1 つの作品に ${String(VERSION_LIMITS.perWork)} 個までです。`,
+  pattern_storage_full:
+    'アプリ全体で保存できる編み図の量を使い切りました。使わない作品を削除してください。',
   invalid_photo: '写真として読めませんでした。選び直してください。',
   payload_too_large: '大きすぎて保存できません。メモを短くするか、写真を選び直してください。',
   unsupported_media_type: '保存できませんでした。画面を読み込み直してください。',
@@ -201,6 +211,16 @@ export const changeVisibility = async (id: string, visibility: Visibility): Prom
 export const deleteWork = async (id: string): Promise<void> => {
   await request('DELETE', at(id));
 };
+
+const versionsAt = (workId: string) => `${at(workId)}/versions`;
+
+/** 新しい順 */
+export const listVersions = async (workId: string): Promise<Version[]> =>
+  versionListSchema.parse(await request('GET', versionsAt(workId))).versions;
+export const getVersion = async (workId: string, number: number): Promise<PatternVersion> =>
+  patternVersionSchema.parse(await request('GET', `${versionsAt(workId)}/${String(number)}`));
+export const confirmVersion = async (workId: string, number: number): Promise<Version> =>
+  versionSchema.parse(await request('PUT', `${at(workId)}/confirmation`, { number }));
 
 const photoAt = (workId: string, id: string) => `${at(workId)}/photos/${encodeURIComponent(id)}`;
 

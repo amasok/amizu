@@ -1,7 +1,6 @@
 import {
   type CreateWork,
   LIMITS,
-  type Photo,
   type Status,
   type UpdateWork,
   type Visibility,
@@ -13,6 +12,7 @@ import { and, count, desc, eq, ne, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { COUNTING, type TakeRows } from '../db/daily-usage.ts';
 import { works } from '../db/schema.ts';
+import { latestOf, rowsToRemove } from '../patterns/store.ts';
 import { photosOf, ROWS_TO_MARK } from '../photos/store.ts';
 import { done, refuse, type Result } from './result.ts';
 import { visibleTo } from './visible.ts';
@@ -72,8 +72,11 @@ export function workStore(
     return written === undefined ? refuse('not_found') : done(written);
   }
 
-  const withPhotos = async (row: Row): Promise<Work> =>
-    toWork(row, userId, await photosOf(db, row.id));
+  const withParts = async (row: Row): Promise<Work> => ({
+    ...toFields(row, userId),
+    photos: await photosOf(db, row.id),
+    latestVersion: await latestOf(db, row.id),
+  });
 
   return {
     /** 新しい順。`offset` 番目から `limit` 個まで。渡さなければ全部 */
@@ -112,7 +115,7 @@ export function workStore(
 
     async get(id: string): Promise<Result<Work>> {
       const row = await find(id);
-      return row ? done(await withPhotos(row)) : refuse('not_found');
+      return row ? done(await withParts(row)) : refuse('not_found');
     },
 
     /**
@@ -146,7 +149,7 @@ export function workStore(
           setWhere: sql`${own} AND ${works.version} = 1`,
         })
         .returning();
-      return written ? done(await withPhotos(written)) : refuse('conflict');
+      return written ? done(await withParts(written)) : refuse('conflict');
     },
 
     async update(id: string, { version, ...fields }: UpdateWork): Promise<Result<Work>> {
@@ -159,7 +162,7 @@ export function workStore(
         .set({ ...toColumns(fields), version: sql`${works.version} + 1`, updatedAt: now })
         .where(and(eq(works.id, id), visible, eq(works.version, version)))
         .returning();
-      if (row) return done(await withPhotos(row));
+      if (row) return done(await withParts(row));
       // 確かめてから書くまでの間に、ほかの人が直したか、消したか、見えなくした
       return refuse((await find(id)) ? 'conflict' : 'not_found');
     },
@@ -174,15 +177,16 @@ export function workStore(
             .set({ visibility })
             .where(and(eq(works.id, id), own))
             .returning();
-          return row && withPhotos(row);
+          return row && withParts(row);
         },
       ),
 
-    /** 写真は、DB のトリガーが同じ文の中で「外した写真」にする。R2 からは、その後に消す */
+    /** 版と写真は、DB のトリガーが同じ文の中で、消すか「外した写真」にする。R2 の写真は、その後に消す */
     async remove(id: string): Promise<Result<string>> {
       const removed = await asOwner(
         id,
-        async () => ROWS + ROWS_TO_MARK * (await photosOf(db, id)).length,
+        async () =>
+          ROWS + ROWS_TO_MARK * (await photosOf(db, id)).length + (await rowsToRemove(db, id)),
         async () => {
           const [row] = await db
             .delete(works)
@@ -213,7 +217,7 @@ function toColumns({ size, gauge, ...fields }: WorkFields) {
   };
 }
 
-function toWork(row: Row, userId: string, photos: Photo[]): Work {
+function toFields(row: Row, userId: string): Omit<Work, 'photos' | 'latestVersion'> {
   return {
     id: row.id,
     name: row.name,
@@ -229,6 +233,5 @@ function toWork(row: Row, userId: string, photos: Photo[]): Work {
     mine: row.ownerId === userId,
     version: row.version,
     updatedAt: row.updatedAt,
-    photos,
   };
 }

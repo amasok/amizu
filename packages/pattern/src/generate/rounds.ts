@@ -1,5 +1,5 @@
 import { PATTERN_LIMITS as LIMITS } from '../limits.ts';
-import type { Op, Part, PatternData } from '../schema.ts';
+import { idSchema, type Op, type Part, type PatternData } from '../schema.ts';
 import { roundSize, solveRings } from '../shape3d/profile.ts';
 
 type Rounds = Part['rounds'];
@@ -85,7 +85,7 @@ const check = (input: GenerateInput): GenerateIssue[] => {
     const text = `gauge の stitchMm と roundMm は、${String(min)} 以上 ${String(max)} 以下の数で書きます`;
     issues.push(issue('invalid_value', 'gauge', text));
   }
-  if (input.yarn.length > LIMITS.id || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(input.yarn)) {
+  if (!idSchema.safeParse(input.yarn).success) {
     issues.push(issue('invalid_value', 'yarn', 'yarn は、yarns にある糸の ID で書きます'));
   }
   if (input.stuffing !== undefined && !STUFFINGS.includes(input.stuffing)) {

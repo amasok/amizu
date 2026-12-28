@@ -28,7 +28,8 @@ const HTTPS = /^https:\/\/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.?(?::\d+)?(?:[/?#][
 const line = (max: number) => z.string().trim().max(max).regex(LINE);
 const name = line(LIMITS.name).regex(VISIBLE);
 const note = line(LIMITS.note).default('');
-const id = z.string().max(LIMITS.id).regex(ID);
+export const idSchema = z.string().max(LIMITS.id).regex(ID);
+const id = idSchema;
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const count = (max: number, min = 1) => z.int().min(min).max(max);
 const degrees = z.number().min(-180).max(180);
@@ -47,21 +48,29 @@ const simpleOps = [
   z.strictObject({ skip: count(LIMITS.stitches) }),
 ] as const;
 
+/** 数だけを確かめて、中身は 1 つずつ別に確かめる配列 */
+const some = (max: number, min = 0) => z.array(z.unknown()).min(min).max(max);
+
 /** z.union は、書こうとしていない形のエラーだけを返すことがあるので、z.xor で全部の形のエラーを受け取る。
  * 再帰にせず、入れ子の上限の数だけ形を重ねる。どんなに深い入力でも、読む深さが決まる
  */
-const opsSchema = (depth: number): z.ZodType<Op[]> => {
-  const op =
-    depth === 0
-      ? z.xor(simpleOps)
-      : z.xor([
-          ...simpleOps,
-          z.strictObject({ repeat: count(LIMITS.stitches), ops: opsSchema(depth - 1) }),
-        ]);
-  return z.array(op).min(1).max(LIMITS.ops);
-};
+const opSchemaAt = (depth: number): z.ZodType<Op> =>
+  depth === 0
+    ? z.xor(simpleOps)
+    : z.xor([
+        ...simpleOps,
+        z.strictObject({ repeat: count(LIMITS.stitches), ops: list(opSchemaAt(depth - 1)) }),
+      ]);
+const list = <T extends z.ZodType>(op: T) => z.array(op).min(1).max(LIMITS.ops);
 
-const placementSchema = z.strictObject({
+/** `repeat` を読まない。入れ子の中は 1 つずつ確かめるので、上限より深い `repeat` だけがここに来る */
+export const flatOpSchema = opSchemaAt(0);
+export const repeatShell = z.strictObject({
+  repeat: count(LIMITS.stitches),
+  ops: some(LIMITS.ops, 1),
+});
+
+export const placementSchema = z.strictObject({
   /** 付ける相手の部品 */
   to: id,
   /** 相手の段。1 から数える */
@@ -74,13 +83,20 @@ const placementSchema = z.strictObject({
 export type Placement = z.infer<typeof placementSchema>;
 const placements = z.array(placementSchema).max(LIMITS.placements);
 
-const roundSchema = z.strictObject({ yarn: id, ops: opsSchema(LIMITS.repeatDepth) });
+export const roundSchema = z.strictObject({
+  yarn: id,
+  ops: list(opSchemaAt(LIMITS.repeatDepth)),
+});
+export type Round = z.infer<typeof roundSchema>;
+export const roundShell = roundSchema.extend({ ops: some(LIMITS.ops, 1) });
 
 const partSchema = z.strictObject({
   id,
   name,
   start: z.discriminatedUnion('type', [
     z.strictObject({ type: z.literal('ring') }),
+    /** 鎖を輪にして、その中に編み入れる */
+    z.strictObject({ type: z.literal('chain-ring'), count: count(LIMITS.stitches, 2) }),
     z.strictObject({ type: z.literal('chain'), count: count(LIMITS.stitches) }),
   ]),
   mode: z.enum(['spiral', 'joined', 'flat']),
@@ -89,6 +105,10 @@ const partSchema = z.strictObject({
   placements: placements.default([]),
 });
 export type Part = z.infer<typeof partSchema>;
+export const partShell = partSchema.extend({
+  rounds: some(LIMITS.rounds, 1),
+  placements: some(LIMITS.placements).default([]),
+});
 
 const accessorySchema = z.strictObject({
   id,
@@ -101,18 +121,25 @@ const accessorySchema = z.strictObject({
   placements: placements.min(1),
 });
 export type Accessory = z.infer<typeof accessorySchema>;
+export const accessoryShell = accessorySchema.extend({ placements: some(LIMITS.placements, 1) });
 
+export const yarnSchema = z.strictObject({ id, name, color });
 const gauge = z.number().min(LIMITS.gauge.min).max(LIMITS.gauge.max);
 
 /** 1 か所ずつの形だけ。大きさ・目数・参照も確かめるときは `parsePattern` を使う */
 export const patternSchema = z.strictObject({
   schemaVersion: z.literal(1),
   gauge: z.strictObject({ stitchMm: gauge, roundMm: gauge }),
-  yarns: z.array(z.strictObject({ id, name, color })).min(1).max(LIMITS.yarns),
+  yarns: z.array(yarnSchema).min(1).max(LIMITS.yarns),
   parts: z.array(partSchema).min(1).max(LIMITS.parts),
   accessories: z.array(accessorySchema).max(LIMITS.accessories).default([]),
 });
 export type PatternData = z.infer<typeof patternSchema>;
+export const patternShell = patternSchema.extend({
+  yarns: some(LIMITS.yarns, 1),
+  parts: some(LIMITS.parts, 1),
+  accessories: some(LIMITS.accessories).default([]),
+});
 
 declare const checked: unique symbol;
 /** `parsePattern` を通った編み図。ほかの関数はこれだけを受け取るので、数が膨らまない */
