@@ -4,12 +4,15 @@ import { defineMiddleware } from 'hono/handler';
 import { ACCESS_HEADER, accessVerifier } from '../auth/access.ts';
 import { localUser } from '../auth/local-user.ts';
 import { userIdOf } from '../auth/users.ts';
-import { takeWrite } from '../db/daily-usage.ts';
-import { type WorksEnv, worksRoutes } from '../works/routes.ts';
+import { takeRows } from '../db/daily-usage.ts';
+import { photosRoutes, signedPhotosRoutes } from '../photos/routes.ts';
+import { photoStore } from '../photos/store.ts';
+import { worksRoutes } from '../works/routes.ts';
 import { workStore } from '../works/store.ts';
 import { apiHeaders } from './api-headers.ts';
 import { failure } from './failure.ts';
-import { limitBody, sameOriginJson } from './guards.ts';
+import { limitBody, ownRequest } from './guards.ts';
+import type { SignedInEnv } from './signed-in.ts';
 
 /**
  * @param now いまの時刻。テストで進めるために受け取る
@@ -19,17 +22,18 @@ export function createApp(
   now: () => number = Date.now,
   fetchKeys: typeof fetch = (input, init) => fetch(input, init),
 ) {
-  const app = new Hono<WorksEnv>();
+  const app = new Hono<SignedInEnv>();
   const verifyAccess = accessVerifier(fetchKeys);
 
   app.use(apiHeaders);
-  app.use('/api/*', sameOriginJson, limitBody);
+  app.use('/api/*', ownRequest, limitBody);
 
   app.get('/api/health', (c) => c.json<Health>({ status: 'ok', version: c.env.APP_VERSION }));
 
-  /** だれの要求かを確かめ、その人から見た作品を渡す。確かめられなければ断る */
-  const signedIn = defineMiddleware<WorksEnv>(async (c, next) => {
-    const { DB, ACCESS_TEAM_DOMAIN, ACCESS_AUD, DAILY_WRITE_LIMIT } = c.env;
+  /** だれの要求かを確かめ、その人から見た作品と写真を渡す。確かめられなければ断る */
+  const signedIn = defineMiddleware<SignedInEnv>(async (c, next) => {
+    const { DB, ACCESS_TEAM_DOMAIN, ACCESS_AUD, DAILY_ROW_LIMIT, PHOTOS, PHOTO_STORAGE_LIMIT } =
+      c.env;
     const time = now();
     const email =
       localUser(c.env, new URL(c.req.url)) ??
@@ -40,13 +44,19 @@ export function createApp(
       ));
     if (email === null) return failure(c, 401, 'unauthorized');
     const userId = await userIdOf(DB, email, time);
-    const take = () => takeWrite(DB, Number(DAILY_WRITE_LIMIT), time);
-    c.set('works', workStore(DB, userId, time, take));
+    const take = (rows: number) => takeRows(DB, Number(DAILY_ROW_LIMIT), time, rows);
+    const storage = { d1: DB, bucket: PHOTOS, limit: Number(PHOTO_STORAGE_LIMIT) };
+    const photos = photoStore(storage, userId, now, take);
+    c.set('photos', photos);
+    c.set('works', workStore(DB, userId, time, take, photos.discardDue));
     return next();
   });
 
   app.use('/api/works/*', signedIn);
   app.route('/api/works', worksRoutes());
+  app.route('/api/works', photosRoutes());
+
+  app.route('/photos', signedPhotosRoutes(now));
 
   app.notFound((c) => failure(c, 404, 'not_found'));
 

@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { photoSchema } from './photos.ts';
+import { line, millimeters, TEXT, VISIBLE } from './text.ts';
 
 export const LIMITS = {
   name: 100,
@@ -15,17 +17,6 @@ export const LIMITS = {
   /** 1 人が登録できる作品 */
   worksPerPerson: 500,
 } as const;
-
-/** 1 行の欄に入れない文字。制御文字、サロゲートの片割れ、行と段落の区切り、文字の向きを変える文字 */
-const LINE = /^[^\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069]*$/u;
-/** メモは、改行とタブを入れてよい */
-const TEXT = /^(?:[^\p{Cc}\p{Cs}]|[\n\r\t])*$/u;
-/** 目に見える文字が 1 つはある */
-const VISIBLE = /[^\p{C}\p{Z}]/u;
-
-const line = (max: number) => z.string().trim().max(max).regex(LINE);
-const millimeters = ({ min, max }: { min: number; max: number }) =>
-  z.number().min(min).max(max).nullable();
 
 export const sourceKindSchema = z.enum(['crochet', 'mascot', 'other']);
 export type SourceKind = z.infer<typeof sourceKindSchema>;
@@ -117,12 +108,22 @@ const state = {
 
 // 応答は、知らない欄を無視して読む。欄を足した後も、開いたままの古い画面が動くようにするため
 
-export const workSchema = z.object({ ...fields, ...state, version: z.int().min(1) });
+export const workSchema = z.object({
+  ...fields,
+  ...state,
+  version: z.int().min(1),
+  photos: z.array(photoSchema),
+});
 export type Work = z.infer<typeof workSchema>;
 
 export const workSummarySchema = z.object({
   name: fields.name,
   sourceKind: fields.sourceKind,
+  heightMm: sizeSchema.shape.heightMm,
+  /** できあがりの目標の高さ */
+  targetHeightMm: sizeSchema.shape.heightMm,
+  /** 見本に出す写真の ID。写真がなければ null */
+  cover: z.string().nullable(),
   ...state,
 });
 export type WorkSummary = z.infer<typeof workSummarySchema>;

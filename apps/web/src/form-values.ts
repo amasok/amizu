@@ -62,6 +62,10 @@ export const toForm = (work: Work): FormValues => ({
 /** 入力の間違い。画面に出す文 */
 export class FormError extends Error {}
 
+/** 保存してある作品の欄が、送る欄と同じか */
+export const isSaved = (work: Work, fields: WorkFields) =>
+  JSON.stringify(toFields(toForm(work))) === JSON.stringify(fields);
+
 /** 送る形にする。間違いがあれば FormError を投げる */
 export function toFields(values: FormValues): WorkFields {
   if (values.name.trim() === '') throw new FormError('名前を入れてください。');
@@ -89,8 +93,10 @@ function readTarget(values: FormValues) {
   return empty ? null : { size, yarns };
 }
 
-const readYarns = (yarns: Yarn[]) =>
-  yarns.filter(({ name, color, weight }) => `${name}${color}${weight}`.trim() !== '');
+const isFilled = ({ name, color, weight }: Yarn) => `${name}${color}${weight}`.trim() !== '';
+/** 何か入れた糸の欄があるか */
+export const hasYarn = (yarns: Yarn[]) => yarns.some(isFilled);
+const readYarns = (yarns: Yarn[]) => yarns.filter(isFilled);
 
 const readSize = (size: FormValues['size'], prefix: string): Size => ({
   heightMm: readNumber(size.heightMm, `${prefix}高さ`, LIMITS.size),

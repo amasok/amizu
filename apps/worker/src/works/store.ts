@@ -1,38 +1,45 @@
 import {
   type CreateWork,
   LIMITS,
+  type Photo,
   type UpdateWork,
   type Visibility,
   type Work,
   type WorkFields,
   type WorkSummary,
 } from '@amizu/contract';
-import { and, count, desc, eq, ne, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, ne, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
+import { COUNTING, type TakeRows } from '../db/daily-usage.ts';
 import { works } from '../db/schema.ts';
+import { photosOf, ROWS_TO_MARK } from '../photos/store.ts';
+import { done, refuse, type Result } from './result.ts';
+import { visibleTo } from './visible.ts';
 
 type Row = typeof works.$inferSelect;
 
-/** 断った理由。見えない作品は、ない作品と同じ `not_found` にする */
-export type Refusal = 'not_found' | 'forbidden' | 'conflict' | 'too_many_works' | 'daily_limit';
-export type Result<T> = { ok: true; value: T } | { ok: false; reason: Refusal };
-
-const done = <T>(value: T): Result<T> => ({ ok: true, value });
-const refuse = (reason: Refusal): Result<never> => ({ ok: false, reason });
+/** 作品を 1 つ書くときに使う行 */
+const ROWS = COUNTING + 1;
+/** 見本の写真。初めに足したもの */
+const COVER = sql<string | null>`(
+  SELECT p.id FROM photos p WHERE p.work_id = works.id AND p.discard_after IS NULL
+  ORDER BY p.created_at, p.id LIMIT 1
+)`;
 
 /**
  * 1 人の利用者から見た作品。権限は、ここの SQL の条件だけで決める。
- * @param takeWrite 1 日に書ける回数を 1 つ使う。使い切っていれば false
+ * @param discardPhotos 消した作品の写真を片付ける
  */
 export function workStore(
   d1: D1Database,
   userId: string,
   now: number,
-  takeWrite: () => Promise<boolean>,
+  takeRows: TakeRows,
+  discardPhotos: () => Promise<void>,
 ) {
   const db = drizzle(d1);
   const own = eq(works.ownerId, userId);
-  const visible = or(own, eq(works.visibility, 'shared'));
+  const visible = visibleTo(userId);
 
   async function find(id: string): Promise<Row | undefined> {
     const rows = await db
@@ -43,14 +50,21 @@ export function workStore(
   }
 
   /** 作った人だけができる書き込み。確かめてから書くまでに変わっていても、`write` の条件で守る */
-  async function asOwner<T>(id: string, write: () => Promise<T | undefined>): Promise<Result<T>> {
+  async function asOwner<T>(
+    id: string,
+    rows: () => Promise<number> | number,
+    write: () => Promise<T | undefined>,
+  ): Promise<Result<T>> {
     const row = await find(id);
     if (!row) return refuse('not_found');
     if (row.ownerId !== userId) return refuse('forbidden');
-    if (!(await takeWrite())) return refuse('daily_limit');
+    if (!(await takeRows(await rows()))) return refuse('daily_limit');
     const written = await write();
     return written === undefined ? refuse('not_found') : done(written);
   }
+
+  const withPhotos = async (row: Row): Promise<Work> =>
+    toWork(row, userId, await photosOf(db, row.id));
 
   return {
     async list(): Promise<WorkSummary[]> {
@@ -62,17 +76,24 @@ export function workStore(
           status: works.status,
           visibility: works.visibility,
           ownerId: works.ownerId,
+          heightMm: works.heightMm,
+          target: works.target,
+          cover: COVER,
           updatedAt: works.updatedAt,
         })
         .from(works)
         .where(visible)
         .orderBy(desc(works.updatedAt), works.id);
-      return rows.map(({ ownerId, ...row }) => ({ ...row, mine: ownerId === userId }));
+      return rows.map(({ ownerId, target, ...row }) => ({
+        ...row,
+        targetHeightMm: target?.size.heightMm ?? null,
+        mine: ownerId === userId,
+      }));
     },
 
     async get(id: string): Promise<Result<Work>> {
       const row = await find(id);
-      return row ? done(toWork(row, userId)) : refuse('not_found');
+      return row ? done(await withPhotos(row)) : refuse('not_found');
     },
 
     /**
@@ -85,7 +106,7 @@ export function workStore(
         .from(works)
         .where(and(own, ne(works.id, id)));
       if (!owned || owned.works >= LIMITS.worksPerPerson) return refuse('too_many_works');
-      if (!(await takeWrite())) return refuse('daily_limit');
+      if (!(await takeRows(ROWS))) return refuse('daily_limit');
       const columns = toColumns(fields);
       const row: Row = {
         ...columns,
@@ -106,42 +127,54 @@ export function workStore(
           setWhere: sql`${own} AND ${works.version} = 1`,
         })
         .returning();
-      return written ? done(toWork(written, userId)) : refuse('conflict');
+      return written ? done(await withPhotos(written)) : refuse('conflict');
     },
 
     async update(id: string, { version, ...fields }: UpdateWork): Promise<Result<Work>> {
       const before = await find(id);
       if (!before) return refuse('not_found');
       if (before.version !== version) return refuse('conflict');
-      if (!(await takeWrite())) return refuse('daily_limit');
+      if (!(await takeRows(ROWS))) return refuse('daily_limit');
       const [row] = await db
         .update(works)
         .set({ ...toColumns(fields), version: sql`${works.version} + 1`, updatedAt: now })
         .where(and(eq(works.id, id), visible, eq(works.version, version)))
         .returning();
-      if (row) return done(toWork(row, userId));
+      if (row) return done(await withPhotos(row));
       // 確かめてから書くまでの間に、ほかの人が直したか、消したか、見えなくした
       return refuse((await find(id)) ? 'conflict' : 'not_found');
     },
 
     changeVisibility: (id: string, visibility: Visibility): Promise<Result<Work>> =>
-      asOwner(id, async () => {
-        const [row] = await db
-          .update(works)
-          .set({ visibility })
-          .where(and(eq(works.id, id), own))
-          .returning();
-        return row && toWork(row, userId);
-      }),
+      asOwner(
+        id,
+        () => ROWS,
+        async () => {
+          const [row] = await db
+            .update(works)
+            .set({ visibility })
+            .where(and(eq(works.id, id), own))
+            .returning();
+          return row && withPhotos(row);
+        },
+      ),
 
-    remove: (id: string): Promise<Result<string>> =>
-      asOwner(id, async () => {
-        const [row] = await db
-          .delete(works)
-          .where(and(eq(works.id, id), own))
-          .returning({ id: works.id });
-        return row?.id;
-      }),
+    /** 写真は、DB のトリガーが同じ文の中で「外した写真」にする。R2 からは、その後に消す */
+    async remove(id: string): Promise<Result<string>> {
+      const removed = await asOwner(
+        id,
+        async () => ROWS + ROWS_TO_MARK * (await photosOf(db, id)).length,
+        async () => {
+          const [row] = await db
+            .delete(works)
+            .where(and(eq(works.id, id), own))
+            .returning({ id: works.id });
+          return row?.id;
+        },
+      );
+      if (removed.ok) await discardPhotos();
+      return removed;
+    },
   };
 }
 
@@ -161,7 +194,7 @@ function toColumns({ size, gauge, ...fields }: WorkFields) {
   };
 }
 
-function toWork(row: Row, userId: string): Work {
+function toWork(row: Row, userId: string, photos: Photo[]): Work {
   return {
     id: row.id,
     name: row.name,
@@ -177,5 +210,6 @@ function toWork(row: Row, userId: string): Work {
     mine: row.ownerId === userId,
     version: row.version,
     updatedAt: row.updatedAt,
+    photos,
   };
 }

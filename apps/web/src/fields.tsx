@@ -1,5 +1,6 @@
 import { LIMITS, type Size, type Yarn } from '@amizu/contract';
 import { EMPTY_YARN, type FormValues } from './form-values.ts';
+import { Icon } from './icons.tsx';
 
 interface FieldProps<T> {
   value: T;
@@ -21,20 +22,23 @@ export const TextField = (props: FieldProps<string> & { label: string; maxLength
   </label>
 );
 
-/** 全角の数字も打てるように、type="number" にしない */
+/** 長さ (mm) の欄。全角の数字も打てるように、type="number" にしない */
 export const NumberField = (props: FieldProps<string> & { label: string }) => (
   <label className="field">
     {props.label}
-    <input
-      type="text"
-      inputMode="decimal"
-      autoComplete="off"
-      value={props.value}
-      maxLength={10}
-      onChange={(event) => {
-        props.onChange(event.target.value);
-      }}
-    />
+    <span className="with-unit">
+      <input
+        type="text"
+        inputMode="decimal"
+        autoComplete="off"
+        value={props.value}
+        maxLength={10}
+        onChange={(event) => {
+          props.onChange(event.target.value);
+        }}
+      />
+      <span aria-hidden="true">mm</span>
+    </span>
   </label>
 );
 
@@ -44,13 +48,9 @@ const SIZE_LABELS: Record<keyof Size, string> = {
   depthMm: '奥行き',
 };
 
-export const SizeFields = ({
-  legend,
-  value,
-  onChange,
-}: FieldProps<FormValues['size']> & { legend: string }) => (
+export const SizeFields = ({ value, onChange }: FieldProps<FormValues['size']>) => (
   <fieldset>
-    <legend>{legend}</legend>
+    <legend>もとの大きさ</legend>
     <div className="columns">
       {(Object.keys(SIZE_LABELS) as (keyof Size)[]).map((key) => (
         <NumberField
@@ -76,7 +76,7 @@ export function YarnFields({ legend, value, onChange }: FieldProps<Yarn[]> & { l
       {value.map((yarn, index) => (
         <div
           key={index}
-          className="card"
+          className="yarn"
           role="group"
           aria-label={`${legend} ${String(index + 1)}`}
         >
@@ -103,6 +103,7 @@ export function YarnFields({ legend, value, onChange }: FieldProps<Yarn[]> & { l
           {value.length > 1 && (
             <button
               type="button"
+              className="button secondary"
               onClick={() => {
                 onChange(value.filter((_, at) => at !== index));
               }}
@@ -115,10 +116,12 @@ export function YarnFields({ legend, value, onChange }: FieldProps<Yarn[]> & { l
       {value.length < LIMITS.yarns && (
         <button
           type="button"
+          className="button secondary"
           onClick={() => {
             onChange([...value, EMPTY_YARN]);
           }}
         >
+          <Icon name="plus" />
           糸を足す
         </button>
       )}

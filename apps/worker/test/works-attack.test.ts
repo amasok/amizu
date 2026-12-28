@@ -6,7 +6,7 @@ import { createApp } from '../src/app/create-app.ts';
 import { count, edit, ORIGIN, outcome, type Person, Server } from './support/server.ts';
 
 /**
- * 書き込みの回数を数える直前に、1 回だけほかの要求を割り込ませる D1。
+ * 書く行を数える直前に、1 回だけほかの要求を割り込ませる D1。
  * そこは、権限と版を確かめた後で、作品を書く前
  */
 function interrupting(database: D1Database) {
