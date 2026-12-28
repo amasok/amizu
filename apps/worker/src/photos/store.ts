@@ -125,7 +125,7 @@ export function photoStore(
     try {
       const due = lte(photos.discardAfter, now);
       const rows = await db
-        .select({ workId: photos.workId, id: photos.id })
+        .select({ workId: photos.workId, id: photos.id, createdAt: photos.createdAt })
         .from(photos)
         .where(due)
         .orderBy(photos.discardAfter)
@@ -133,7 +133,11 @@ export function photoStore(
       if (rows.length === 0) return;
       if (!(await takeRows(COUNTING + ROWS.discard * rows.length))) return;
       await bucket.delete(rows.map(({ workId, id }) => keyOf(workId, id)));
-      await db.delete(photos).where(and(due, or(...rows.map((row) => at(row.workId, row.id)))));
+      // 待つ間に同じ ID で作り直された行は、まだ R2 に中身があるので消さない
+      const same = rows.map((row) =>
+        and(at(row.workId, row.id), eq(photos.createdAt, row.createdAt)),
+      );
+      await db.delete(photos).where(and(due, or(...same)));
     } catch {
       // eslint-disable-next-line no-console -- 決まった文だけを出す
       console.error('photo_discard_failed');

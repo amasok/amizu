@@ -137,6 +137,23 @@ describe('送っている間の割り込み', () => {
   });
 });
 
+it('片付けの途中で同じ ID が作り直されて外されても、新しい行を消さない', async () => {
+  const { server, a, work, at } = await shared();
+  const { id } = await a.addPhoto(work);
+  const down = { PHOTOS: broken(env.PHOTOS, 'delete') };
+  await at(down).send('DELETE', path(work, id));
+  const d1 = interrupting('delete from "photos"', async () => {
+    server.time += 1;
+    // ほかの要求が片付けてから、同じ ID で足し直し、R2 からは消せずに外す
+    expect((await a.upload(work)).status).toBe(200);
+    expect((await a.upload(work, { id })).status).toBe(200);
+    await at(down).send('DELETE', path(work, id));
+  });
+  await at({ DB: d1.DB }).upload(work);
+  expect(d1.done()).toBe(true);
+  expect(await storage()).toEqual({ counted: 300, actual: 300 });
+});
+
 /** 消してよくなった写真を `n` 枚作る */
 async function dueRows(a: Person, n: number) {
   const works: Work[] = [];
