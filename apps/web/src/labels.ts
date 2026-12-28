@@ -1,4 +1,4 @@
-import type { Device, PhotoView, SourceKind, Status, Visibility } from '@amizu/contract';
+import type { Device, PhotoView, Scope, SourceKind, Status, Visibility } from '@amizu/contract';
 
 export const SOURCE_KINDS: Record<SourceKind, string> = {
   crochet: '編み物作品',
@@ -24,6 +24,11 @@ export const PHOTO_VIEWS: Record<PhotoView, string> = {
   top: '上面',
   bottom: '底面',
   other: 'その他',
+};
+
+export const SCOPES: Record<Scope, string> = {
+  read: '見るだけ',
+  write: '見る、編み図を書く',
 };
 
 export const DEVICES: Record<Device, string> = {

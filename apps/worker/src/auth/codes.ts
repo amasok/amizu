@@ -48,34 +48,55 @@ export async function sendCode(
   await mail(code);
 }
 
-/**
- * 番号が合っていれば、使い終えて true を返す。間違いは回数に数える。
- * 1 つのまとまりで行うので、同時に確かめても 1 回だけ通り、5 回を超えて試せない
- */
-export async function consumeCode(
-  env: Env,
-  email: string,
-  code: string,
-  now: number,
-): Promise<boolean> {
-  const codeHmac = await sign(env.LOGIN_KEY, 'code', [email, code]);
-  const db = drizzle(env.DB);
-  const usable = and(
+/** 合っていた番号 */
+export interface MatchedCode {
+  email: string;
+  codeHmac: string;
+}
+
+const usable = (email: string, now: number) =>
+  and(
     eq(emailCodes.email, email),
     lt(emailCodes.failures, MAX_FAILURES),
     gt(emailCodes.expiresAt, now),
   );
-  const [, used] = await db.batch([
+
+/**
+ * 番号が合っているか。合っていても、まだ使い終えない (`spendCode`)。間違いは回数に数える。
+ * 1 つのまとまりで行うので、同時に確かめても 5 回を超えて試せない
+ */
+export async function matchCode(
+  env: Env,
+  email: string,
+  code: string,
+  now: number,
+): Promise<MatchedCode | null> {
+  const codeHmac = await sign(env.LOGIN_KEY, 'code', [email, code]);
+  const db = drizzle(env.DB);
+  const [, matched] = await db.batch([
     db
       .update(emailCodes)
       .set({ failures: sql`${emailCodes.failures} + 1` })
-      .where(and(usable, ne(emailCodes.codeHmac, codeHmac))),
+      .where(and(usable(email, now), ne(emailCodes.codeHmac, codeHmac))),
     db
-      .delete(emailCodes)
-      .where(and(usable, eq(emailCodes.codeHmac, codeHmac)))
-      .returning({ email: emailCodes.email }),
+      .select({ email: emailCodes.email })
+      .from(emailCodes)
+      .where(and(usable(email, now), eq(emailCodes.codeHmac, codeHmac))),
   ]);
-  return used.length > 0;
+  return matched.length > 0 ? { email, codeHmac } : null;
+}
+
+/** 合っていた番号を使い終える。同時に来ても、true を返すのは 1 回だけ */
+export async function spendCode(
+  d1: D1Database,
+  { email, codeHmac }: MatchedCode,
+  now: number,
+): Promise<boolean> {
+  const spent = await drizzle(d1)
+    .delete(emailCodes)
+    .where(and(usable(email, now), eq(emailCodes.codeHmac, codeHmac)))
+    .returning({ email: emailCodes.email });
+  return spent.length > 0;
 }
 
 function randomCode(): string {

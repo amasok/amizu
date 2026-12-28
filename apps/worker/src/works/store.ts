@@ -2,6 +2,7 @@ import {
   type CreateWork,
   LIMITS,
   type Photo,
+  type Status,
   type UpdateWork,
   type Visibility,
   type Work,
@@ -25,6 +26,14 @@ const COVER = sql<string | null>`(
   SELECT p.id FROM photos p WHERE p.work_id = works.id AND p.discard_after IS NULL
   ORDER BY p.created_at, p.id LIMIT 1
 )`;
+
+export interface ListOptions {
+  status?: Status | undefined;
+  /** 名前の一部 */
+  name?: string | undefined;
+  offset?: number;
+  limit?: number;
+}
 
 /**
  * 1 人の利用者から見た作品。権限は、ここの SQL の条件だけで決める。
@@ -67,7 +76,8 @@ export function workStore(
     toWork(row, userId, await photosOf(db, row.id));
 
   return {
-    async list(): Promise<WorkSummary[]> {
+    /** 新しい順。`offset` 番目から `limit` 個まで。渡さなければ全部 */
+    async list({ status, name, offset, limit }: ListOptions = {}): Promise<WorkSummary[]> {
       const rows = await db
         .select({
           id: works.id,
@@ -82,8 +92,17 @@ export function workStore(
           updatedAt: works.updatedAt,
         })
         .from(works)
-        .where(visible)
-        .orderBy(desc(works.updatedAt), works.id);
+        .where(
+          and(
+            visible,
+            status && eq(works.status, status),
+            name ? sql`instr(lower(${works.name}), lower(${name})) > 0` : undefined,
+          ),
+        )
+        .orderBy(desc(works.updatedAt), works.id)
+        // -1 は、上限なし
+        .limit(limit ?? -1)
+        .offset(offset ?? 0);
       return rows.map(({ ownerId, target, ...row }) => ({
         ...row,
         targetHeightMm: target?.size.heightMm ?? null,

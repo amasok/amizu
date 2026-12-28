@@ -1,4 +1,4 @@
-import type { AddChallenge, LoginChallenge } from '@amizu/contract';
+import { type AddChallenge, type LoginChallenge, type Session, USER_HEADER } from '@amizu/contract';
 import { Authenticator, type Overrides } from './authenticator.ts';
 import { ORIGIN, type Server } from './server.ts';
 
@@ -6,18 +6,23 @@ import { ORIGIN, type Server } from './server.ts';
 export class Browser {
   readonly cookies = new Map<string, string>();
   readonly server: Server;
+  /** 画面が思っている利用者 */
+  user: string | undefined;
 
   constructor(server: Server) {
     this.server = server;
   }
 
   async send(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
+    const entering = path.startsWith('/login');
+    if (method !== 'GET' && !entering) this.user ??= await this.whoAmI();
     const response = await this.server.fetch(`/api${path}`, {
       method,
       headers: {
         ...(this.cookies.size > 0 && {
           Cookie: [...this.cookies].map(([name, value]) => `${name}=${value}`).join('; '),
         }),
+        ...(this.user !== undefined && { [USER_HEADER]: this.user }),
         ...(method !== 'GET' && { Origin: ORIGIN, 'Content-Type': 'application/json' }),
         ...headers,
       },
@@ -28,7 +33,16 @@ export class Browser {
       if (/max-age=0/i.test(line)) this.cookies.delete(name);
       else this.cookies.set(name, value);
     }
+    if (entering && response.status === 200) {
+      this.user = (await response.clone().json<Partial<Session>>()).userId ?? this.user;
+    }
     return response;
+  }
+
+  /** 画面を開いたときに、だれかを確かめる */
+  private async whoAmI(): Promise<string | undefined> {
+    const response = await this.send('GET', '/session');
+    return (await response.json<Partial<Session>>()).userId;
   }
 
   post(path: string, body: unknown = {}, headers?: Record<string, string>) {

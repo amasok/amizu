@@ -8,23 +8,26 @@ import {
   useRef,
   useState,
 } from 'react';
-import { getSession, logout, onLoggedOut } from './api.ts';
+import { getSession, logout, type Lost, onLoggedOut } from './api.ts';
 import { Login } from './login.tsx';
 import { Alert, Loading } from './parts.tsx';
-import { goTo } from './path.ts';
 import { useLoaded } from './use-loaded.ts';
 
 /** ログインの画面を、いまの画面に重ねて出すわけ */
-type Reason = 'expired' | 'old';
+type Reason = Lost | 'old';
 
 const NOTICES: Record<Reason, { title: string; text: string }> = {
-  expired: {
+  unauthorized: {
     title: 'ログインが切れました',
     text: '入力したものは残っています。',
   },
+  other_user: {
+    title: 'ほかの人に替わっています',
+    text: '別のタブで、ほかの人がログインしました。ここからは保存していません。入力したものは残っています。',
+  },
   old: {
     title: 'もう一度ログインしてください',
-    text: 'パスキーを足せるのは、ログインしてから 10 分までです。',
+    text: 'パスキーを足すのと、エージェントをつなぐのは、ログインしてから 10 分までです。',
   },
 };
 
@@ -61,9 +64,8 @@ export function SignInGate({ children }: { children: ReactNode }) {
     );
   }
   if (!result.value) return <Login onLogin={setValue} />;
-  // 別の人に替わったら、前の人の画面を残さない
   return (
-    <SignedIn key={result.value.email} session={result.value} onChange={setValue}>
+    <SignedIn session={result.value} onChange={setValue}>
       {children}
     </SignedIn>
   );
@@ -71,7 +73,7 @@ export function SignInGate({ children }: { children: ReactNode }) {
 
 function SignedIn(props: {
   session: Session;
-  onChange: (session: Session | null) => void;
+  onChange: (session: Session) => void;
   children: ReactNode;
 }) {
   const { session, onChange } = props;
@@ -84,12 +86,17 @@ function SignedIn(props: {
     setReason((before) => before ?? why);
     return waiting.current.promise;
   }, []);
-  useEffect(() => onLoggedOut(() => ask('expired')), [ask]);
+  useEffect(() => onLoggedOut(ask), [ask]);
 
   const finish = (next: Session | null) => {
-    // 別の人なら、前の人の操作は続けない
-    waiting.current?.resolve(next?.email === session.email);
+    const same = next?.userId === session.userId;
+    waiting.current?.resolve(same);
     waiting.current = null;
+    if (next && !same) {
+      // 別の人なら、前の人の画面も、途中の操作も残さない
+      window.location.reload();
+      return;
+    }
     setReason(null);
     if (next) onChange(next);
   };
@@ -99,8 +106,8 @@ function SignedIn(props: {
       value={{
         logout: async () => {
           await logout();
-          goTo('/', { replace: true });
-          onChange(null);
+          // 途中の操作も残さないように、画面ごと読み込み直す
+          window.location.replace('/');
         },
         loginAgain: () => ask('old'),
       }}

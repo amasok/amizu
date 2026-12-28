@@ -66,9 +66,9 @@ const isJpeg = (content: ArrayBuffer) => {
   return a === 0xff && b === 0xd8 && c === 0xff;
 };
 
-const jpeg = (c: Context, body: ReadableStream | null, headers: Record<string, string> = {}) =>
-  body
-    ? c.body(body, 200, { ...headers, 'Content-Type': 'image/jpeg' })
+const jpeg = (c: Context, photo: R2ObjectBody | null, headers: Record<string, string> = {}) =>
+  photo
+    ? c.body(photo.body, 200, { ...headers, 'Content-Type': 'image/jpeg' })
     : failure(c, 404, 'not_found');
 
 const answer = (c: Context, result: Result<Photo>) =>

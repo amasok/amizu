@@ -142,7 +142,11 @@ describe('番号でのログイン', () => {
     const server = new Server();
     const browser = new Browser(server);
     const response = await browser.loginByCode(A);
-    expect(sessionSchema.parse(await response.json())).toEqual({ email: A, hasPasskey: false });
+    expect(sessionSchema.parse(await response.json())).toEqual({
+      userId: await userIdOf(A),
+      email: A,
+      hasPasskey: false,
+    });
     const [cookie = ''] = response.headers.getSetCookie();
     const [value, ...attributes] = cookie.split('; ');
     expect(value).toMatch(/^__Host-amizu-session=[\w-]{43}$/);
@@ -310,7 +314,11 @@ describe('パスキー', () => {
     server.time += DAY;
     const browser = new Browser(server);
     const response = await browser.loginByPasskey(key, userId);
-    expect(sessionSchema.parse(await response.json())).toEqual({ email: A, hasPasskey: true });
+    expect(sessionSchema.parse(await response.json())).toEqual({
+      userId,
+      email: A,
+      hasPasskey: true,
+    });
     const settings = settingsSchema.parse(await (await browser.send('GET', '/settings')).json());
     expect(settings).toMatchObject({
       email: A,
