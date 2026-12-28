@@ -1,14 +1,19 @@
 import type { Work } from '@amizu/contract';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { ApiError, confirmVersion, messageOf, photoUrl } from './api.ts';
 import { Alert } from './parts.tsx';
+import { loadPattern, patternKey } from './pattern-data.ts';
 import { Sheet } from './sheet.tsx';
+import { useLoaded } from './use-loaded.ts';
 import { useMounted } from './use-mounted.ts';
+import { usePicture } from './use-picture.ts';
 
 /** いま見ている版を確定するかを聞く */
 export function ConfirmSheet(props: {
   work: Work;
   number: number;
+  /** やめるボタンの文 */
+  cancel?: string;
   onConfirmed: () => void;
   /** 開いた後に新しい版ができていたので、読み込み直す */
   onReload: () => void;
@@ -35,7 +40,9 @@ export function ConfirmSheet(props: {
   return (
     <Sheet label="確定の確認" busy={busy} onClose={onClose}>
       <div className="confirm-title">
-        {cover && <img src={photoUrl(work.id, cover.id)} alt="" />}
+        <Portrait workId={work.id} number={number}>
+          {cover && <img src={photoUrl(work.id, cover.id)} alt="" />}
+        </Portrait>
         <h2>
           版 {number} を<br />
           確定しますか
@@ -53,8 +60,18 @@ export function ConfirmSheet(props: {
         </button>
       )}
       <button type="button" className="button secondary" disabled={busy} onClick={onClose}>
-        まだ確定しない
+        {props.cancel ?? 'まだ確定しない'}
       </button>
     </Sheet>
   );
+}
+
+/** 確定する版の立体。描けなければ `children` を出す */
+function Portrait(props: { workId: string; number: number; children: ReactNode }) {
+  const { result } = useLoaded(loadPattern, patternKey(props.workId, props.number));
+  const pattern = result.state === 'ready' ? result.value.pattern : null;
+  const picture = usePicture(pattern, 336);
+  if (picture.state === 'ready') return <img className="portrait" src={picture.url} alt="" />;
+  const isWaiting = result.state === 'loading' || (pattern && picture.state === 'drawing');
+  return isWaiting ? <span className="portrait" /> : props.children;
 }

@@ -261,6 +261,9 @@ describe('1 目ずつの置き方', () => {
     );
     const xs = Array.from({ length: 8 }, (_, i) => set.positions[i * 3]);
     expect(xs).toEqual([7.5, 2.5, -2.5, -7.5, -7.5, -2.5, 2.5, 7.5]);
+    // 輪郭の厚みの真ん中に並ぶ
+    const zs = Array.from({ length: 8 }, (_, i) => set.positions[i * 3 + 2]);
+    expect(zs).toEqual(Array.from({ length: 8 }, () => 0));
   });
 });
 

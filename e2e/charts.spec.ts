@@ -96,9 +96,13 @@ test('表 → 記号図 → 段を選ぶ → 印刷する内容を選ぶ → 印
   await expect(page.getByText('見本のくま、版 2')).toBeVisible();
   await expect(status).toHaveText('A4 で 2 枚');
   await fits(page);
-  // 見本に写真はないので、選ぶ欄も出さない
-  await expect(page.getByRole('checkbox')).toHaveCount(4);
   const papers = page.locator('.papers');
+  // 見本に写真はないので、3D だけになる
+  await expect(page.getByRole('checkbox')).toHaveCount(5);
+  await expect(
+    papers.getByRole('img', { name: '見本のくまの立体', includeHidden: true }),
+  ).toHaveCount(1);
+  await page.getByRole('checkbox', { name: '3D' }).uncheck();
   await expect(papers).toContainText('版 2（確認中）');
   await expect(papers).toContainText('さし目を、頭の 9 段目、左右 22 度に差す（綿を詰める前）');
   await page.getByRole('checkbox', { name: '記号図' }).uncheck();
@@ -197,22 +201,22 @@ test('写真は、読み終わってから印刷する。読めない写真は�
   const { photos } = (await response.json()) as { photos: { id: string; view: string }[] };
   // 紙に入れる順。正面が先
   const order = photos.toSorted((a, b) => Number(b.view === 'front') - Number(a.view === 'front'));
-  const [first = '', , third = '', fourth = ''] = order.map((photo) => photo.id);
+  const [first = '', second = '', ...rest] = order.map((photo) => photo.id);
   await link(page, '編み図').click();
 
-  // 1 枚目は読めず、代わりに入る 3 枚目は遅れて届く。4 枚目は使わない
+  // 1 枚目は読めず、代わりに入る 2 枚目は遅れて届く。残りは使わない
   let release = () => {};
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const asked = page.waitForRequest(`**/photos/${third}`);
+  const asked = page.waitForRequest(`**/photos/${second}`);
   await page.route('**/photos/*', async (route) => {
     const url = route.request().url();
-    if (url.endsWith(first) || url.endsWith(fourth)) {
+    if ([first, ...rest].some((id) => url.endsWith(id))) {
       await route.fulfill({ status: 500, json: { error: 'internal_error' } });
       return;
     }
-    if (url.endsWith(third)) await held;
+    if (url.endsWith(second)) await held;
     await route.continue();
   });
   await link(page, '印刷').click();
@@ -223,6 +227,7 @@ test('写真は、読み終わってから印刷する。読めない写真は�
   await expect(printed(page)).not.toHaveAttribute('data-printed');
   release();
   await expect(printed(page)).toHaveAttribute('data-printed', /,2,2$/);
+  await expect(page.locator('.paper img[data-photo]')).toHaveCount(1);
   await expect(page.getByRole('alert')).toContainText('読めない写真があった');
   await page.getByRole('checkbox', { name: '写真' }).uncheck();
   await expect(page.locator('.paper img')).toHaveCount(0);

@@ -30,6 +30,7 @@ import {
 import { StitchMark } from './stitch-mark.tsx';
 import { useLoaded } from './use-loaded.ts';
 import { useMounted } from './use-mounted.ts';
+import { type Picture, usePicture } from './use-picture.ts';
 import { gaugeText, sizeText } from './work-text.ts';
 
 /** @param number 省くと、いちばん新しい版 */
@@ -277,12 +278,22 @@ function measure(root: HTMLElement): Heights {
   return { first: head ? heightOf(head) : 0, blocks };
 }
 
-/** 正面を先に、2 枚まで */
-const chosenPhotos = (photos: readonly Photo[], failed: ReadonlySet<string>) =>
+/** 正面を先に。立体を並べるときは 1 枚、描けないときは 2 枚まで */
+const chosenPhotos = (photos: readonly Photo[], failed: ReadonlySet<string>, count: number) =>
   photos
     .filter(({ id }) => !failed.has(id))
     .toSorted((a, b) => Number(b.view === 'front') - Number(a.view === 'front'))
-    .slice(0, 2);
+    .slice(0, count);
+
+/** 紙では 136 px (36 mm) なので、300 dpi より細かい */
+const PICTURE = 544;
+/** 正面から見た立体。描き終わるまでは、場所だけを取っておく */
+const Solid = ({ picture, name }: { picture: Picture; name: string }) =>
+  picture.state === 'ready' ? (
+    <img src={picture.url} alt={`${name}の立体`} />
+  ) : picture.state === 'drawing' ? (
+    <span className="picture" />
+  ) : null;
 
 /** 写真 1 枚を待つ長さ。これを過ぎたら、写真を入れずに進む */
 const PHOTO_WAIT = 15_000;
@@ -317,18 +328,24 @@ function PrintSet(props: { work: Work; version: Version; pattern: Pattern; back:
     return { brief, contents: brief ? all.filter(({ key }) => key !== 'materials') : all };
   }, [pattern]);
 
-  const photos = off.has('photos') ? [] : chosenPhotos(work.photos, failed);
+  const picture = usePicture(pattern, PICTURE);
+  const hasSolid = picture.state !== 'failed';
+  const photos = off.has('photos') ? [] : chosenPhotos(work.photos, failed, hasSolid ? 1 : 2);
   const shownPhotos = photos.map(({ id }) => id).join();
   const shownBrief = off.has('materials') ? '' : brief;
   useLayoutEffect(() => {
     if (measured.current) setHeights(measure(measured.current));
-  }, [contents, shownPhotos, shownBrief]);
+  }, [contents, shownPhotos, shownBrief, picture.state, off]);
 
   const { accessories, parts } = pattern;
   const sections: { id: SectionId; name: string; note: string }[] = [
-    ...(work.photos.length > 0
-      ? [{ id: 'photos' as const, name: '写真', note: '正面を先に、2 枚まで' }]
-      : []),
+    ...(hasSolid
+      ? work.photos.length > 0
+        ? [{ id: 'photos' as const, name: '写真と 3D', note: '正面を 1 つずつ' }]
+        : [{ id: 'photos' as const, name: '3D', note: '正面から見た立体' }]
+      : work.photos.length > 0
+        ? [{ id: 'photos' as const, name: '写真', note: '正面を先に、2 枚まで' }]
+        : []),
     {
       id: 'materials',
       name: '材料と付属品',
@@ -341,6 +358,7 @@ function PrintSet(props: { work: Work; version: Version; pattern: Pattern; back:
       : []),
   ];
   const isNone = sections.every(({ id }) => off.has(id));
+  const isDrawing = !off.has('photos') && picture.state === 'drawing';
 
   const shown = contents.filter(({ section }) => !off.has(section));
   const firstChart = off.has('tables')
@@ -368,7 +386,9 @@ function PrintSet(props: { work: Work; version: Version; pattern: Pattern; back:
     const lost = new Set(failed);
     // 読めない写真を外すと、次の写真が代わりに入る。出ている写真が全部読めるまでくり返す
     for (let settled = false; !settled;) {
-      const images = [...(papers.current?.querySelectorAll('img') ?? [])];
+      const images = [
+        ...(papers.current?.querySelectorAll<HTMLImageElement>('img[data-photo]') ?? []),
+      ];
       const ready = await Promise.all(images.map(isReady));
       if (!isMounted()) return;
       images.forEach((image, i) => {
@@ -379,6 +399,9 @@ function PrintSet(props: { work: Work; version: Version; pattern: Pattern; back:
         setFailed(new Set(lost));
       });
     }
+    const solid = papers.current?.querySelector<HTMLImageElement>('img:not([data-photo])');
+    if (solid) await isReady(solid);
+    if (!isMounted()) return;
     flushSync(() => {
       setBusy(false);
     });
@@ -394,6 +417,7 @@ function PrintSet(props: { work: Work; version: Version; pattern: Pattern; back:
       {photos.map(({ id }) => (
         <img key={id} data-photo={id} src={photoUrl(work.id, id)} alt={`${work.name}の写真`} />
       ))}
+      {!off.has('photos') && <Solid picture={picture} name={work.name} />}
       <div>
         <h1>{work.name}</h1>
         <p>{versionText}</p>
@@ -470,16 +494,17 @@ function PrintSet(props: { work: Work; version: Version; pattern: Pattern; back:
           ))}
         </ul>
         {failed.size > 0 && <p role="alert">読めない写真があったので、入れていません。</p>}
+        {!hasSolid && <p role="alert">3D を描けなかったので、入れていません。</p>}
       </main>
       <footer>
         <button
           type="button"
           className="button"
-          disabled={busy || isNone || !heights}
+          disabled={busy || isNone || !heights || isDrawing}
           onClick={() => void print()}
         >
           <Icon name="print" />
-          {busy ? '写真を読み込んでいます…' : '印刷する'}
+          {busy ? '写真を読み込んでいます…' : isDrawing ? '3D を描いています…' : '印刷する'}
         </button>
       </footer>
       <div ref={measured} className="measure" inert>
