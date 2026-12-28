@@ -1,5 +1,11 @@
 import type { Version } from '@amizu/contract';
-import type { Accessory, Materials, Part } from '@amizu/pattern';
+import {
+  type Accessory,
+  describePlacements,
+  type Materials,
+  type Part,
+  type Pattern,
+} from '@amizu/pattern';
 import { dateText, dayOf } from './settings-text.ts';
 
 export const STUFFINGS: Record<Part['stuffing'], string> = {
@@ -48,6 +54,29 @@ export function yarnUseText(
   const found = parts.find(({ id }) => id === part);
   const name = found?.name ?? part;
   return rounds.length === found?.rounds.length ? name : `${name}の ${rangesText(rounds)} 段`;
+}
+
+/** 糸と付属品のほかに要るもの */
+export const toolsText = (hookSize: string, parts: readonly Part[]): string =>
+  [
+    hookSize && `かぎ針 ${hookSize}`,
+    'とじ針',
+    parts.some(({ stuffing }) => stuffing !== 'none') && '手芸綿',
+  ]
+    .filter(Boolean)
+    .join('、');
+
+/** 組み立ての順番。さし目は、綿を詰めて閉じる前でないと付けられないので、初めにする */
+export function assemblySteps(pattern: Pattern): string[] {
+  const { parts, accessories } = pattern;
+  const stepsOf = ({ name, placements }: Part | Accessory, end: string) =>
+    describePlacements(pattern, placements).map((place) => `${name}を、${place}に${end}`);
+  const isEye = ({ kind }: Accessory) => kind === 'safety-eye';
+  return [
+    ...accessories.filter(isEye).flatMap((one) => stepsOf(one, '差す（綿を詰める前）')),
+    ...parts.flatMap((one) => stepsOf(one, '付ける')),
+    ...accessories.filter((one) => !isEye(one)).flatMap((one) => stepsOf(one, '付ける')),
+  ];
 }
 
 /** 外れると、小さな子が飲み込みうるもの */

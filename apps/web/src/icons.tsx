@@ -12,10 +12,12 @@ const PATHS = {
   lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 017 0v3',
   mail: 'M3 6h18v12H3zM3 7l9 7 9-7',
   menu: 'M5 12h.01M12 12h.01M19 12h.01',
+  minus: 'M5 12h14',
   next: 'M9 6l6 6-6 6',
   people:
     'M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM3 20c0-4 2.5-6 6-6s6 2 6 6M16 5a3 3 0 010 6M17.5 14.5c2.2.8 3.5 2.7 3.5 5.5',
   plus: 'M12 5v14M5 12h14',
+  print: 'M7 9V4h10v5M7 17H4V9h16v8h-3M7 14h10v6H7z',
   warning: 'M12 4l9 16H3zM12 10v4M12 17h.01',
 } as const;
 

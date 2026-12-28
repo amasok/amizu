@@ -1565,3 +1565,487 @@ ol {
   padding: 0;
   border: 0;
 }
+
+.panes .print-link {
+  display: none;
+}
+
+.pane-footer:has(.print-link) {
+  flex-direction: row;
+  gap: 0.625rem;
+}
+
+.pane-footer > .button {
+  flex: 1;
+}
+
+/* 表と記号図の切り替え */
+.view-switch {
+  display: flex;
+  gap: 0.375rem;
+  padding: 0.25rem;
+  border-radius: 0.875rem;
+  background: var(--blue-soft);
+}
+
+.view-switch button {
+  flex: 1;
+  min-height: 2.75rem;
+  border: 0;
+  border-radius: 0.625rem;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  background: none;
+}
+
+.view-switch button[aria-pressed='true'] {
+  color: #ffffff;
+  background: var(--blue);
+}
+
+/* 記号図 */
+.chart-frame {
+  /* 全体が見えている間は、縦の指の動きでページを送る */
+  touch-action: pan-y;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.chart-frame.zoomed {
+  touch-action: none;
+  cursor: grab;
+}
+
+.chart-frame svg {
+  display: block;
+}
+
+/* 丸い図では、図のない左右の角に置く */
+.zoom-buttons {
+  display: flex;
+  justify-content: space-between;
+  margin-top: -2.75rem;
+  pointer-events: none;
+}
+
+.chart.flat .zoom-buttons {
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.zoom-buttons button,
+.round-picker > button {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.625rem;
+  background: var(--blue-soft);
+}
+
+.zoom-buttons button {
+  border: 1px solid var(--blue-line);
+  pointer-events: auto;
+  background: var(--page);
+}
+
+.round-picker {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.round-picker > div {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.round-picker :is(strong, span) {
+  display: block;
+}
+
+.round-picker span {
+  font-size: 0.9375rem;
+}
+
+/* 図の線。1 目ごとに色を変えず、段ごとに変えて数えやすくする */
+:is(.chart-rings, .chart-motif, .chart-rows) path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.chart-band.chart-band {
+  fill: var(--blue-soft);
+  fill-rule: evenodd;
+}
+
+.chart-selected.chart-selected > path {
+  fill: #fdf1d0;
+  fill-rule: evenodd;
+  stroke: var(--text);
+}
+
+:is(.chart-line, .chart-change) {
+  stroke: currentColor;
+}
+
+.chart-dot.chart-dot {
+  fill: currentColor;
+}
+
+:is([class^='chart-round-']) {
+  color: var(--text);
+}
+
+:is(.chart-round-1, .chart-round-3, .chart-round-5) {
+  color: var(--blue);
+}
+
+:is(.chart-rings, .chart-rows) .chart-change {
+  stroke: var(--red);
+}
+
+.chart-motif :is(.chart-round-1, .chart-round-4) {
+  color: var(--blue);
+}
+
+.chart-motif :is(.chart-round-2, .chart-round-5) {
+  color: #7a5608;
+}
+
+.chart-motif :is(.chart-round-3, .chart-round-0) {
+  color: var(--red);
+}
+
+.chart-start {
+  fill: none;
+  stroke: var(--text);
+}
+
+.chart-middle {
+  stroke: var(--field-line);
+}
+
+.chart-strip-edge,
+.chart-arrow {
+  stroke: var(--text);
+}
+
+.chart-label circle,
+.chart-tick {
+  fill: var(--yellow);
+}
+
+.chart-label text {
+  font-weight: 700;
+  fill: var(--text);
+}
+
+.chart-label.current circle {
+  fill: var(--text);
+}
+
+.chart-label.current text {
+  fill: #ffffff;
+}
+
+.mark .dot {
+  fill: var(--blue);
+}
+
+.legend .mark .dot {
+  fill: currentColor;
+}
+
+/* 印刷する内容を選ぶ画面 */
+.papers {
+  display: flex;
+  gap: 1rem;
+  overflow-x: auto;
+  padding: 1.25rem 1rem;
+  background: var(--blue-soft);
+}
+
+/* 1 枚だけなら真ん中に。多いときは、初めの 1 枚から見せる */
+.papers::before,
+.papers::after {
+  content: '';
+  margin: auto;
+}
+
+.paper {
+  flex: none;
+  overflow: hidden;
+  width: 134px;
+  height: 189px;
+  border: 1px solid var(--blue-line);
+  background: var(--page);
+}
+
+/* 紙の中は、選んだ字の大きさに関係なく、いつも同じ寸法にする。寸法は print-pages.ts と合わせる */
+.paper > div {
+  position: relative;
+  width: 794px;
+  height: 1123px;
+  transform: scale(0.1665);
+  transform-origin: 0 0;
+}
+
+.paper > div > * {
+  translate: 48px 48px;
+}
+
+.measure {
+  position: absolute;
+  visibility: hidden;
+  overflow: hidden;
+  width: 0;
+  height: 0;
+}
+
+:is(.paper, .measure) {
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+.piece {
+  position: absolute;
+}
+
+.paper-head {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  width: 698px;
+  padding-bottom: 24px;
+}
+
+.paper-head img {
+  flex: none;
+  width: 136px;
+  height: 136px;
+}
+
+.paper-head > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.paper-head h1 {
+  margin-bottom: 8px;
+  font-size: 30px;
+  line-height: 40px;
+}
+
+.paper-head.running {
+  align-items: baseline;
+  justify-content: space-between;
+  height: 36px;
+  padding: 0;
+  border-bottom: 1px solid var(--text);
+}
+
+.paper-head.running h1 {
+  overflow: hidden;
+  margin: 0;
+  font-size: 20px;
+  line-height: 32px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paper-head.running span {
+  flex: none;
+}
+
+.block {
+  display: flow-root;
+  width: 333px;
+  overflow-wrap: anywhere;
+}
+
+.block.wide {
+  width: 698px;
+}
+
+.block h2 {
+  margin-bottom: 4px;
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.block h2 span {
+  margin-left: 8px;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 400;
+  -webkit-text-stroke: 0;
+}
+
+.block > p {
+  margin-bottom: 4px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.block :is(th, td) {
+  padding: 3px 6px 3px 0;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.block thead th {
+  border-bottom: 1px solid var(--text);
+  font-size: 12px;
+  color: var(--text);
+}
+
+.block th:first-child {
+  width: 10%;
+}
+
+.block th:nth-child(2) {
+  width: 17%;
+}
+
+.block th:nth-child(3) {
+  width: 14%;
+}
+
+.block small {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text);
+}
+
+.block svg:not(.mark) {
+  display: block;
+}
+
+.done-box {
+  display: block;
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+  border: 1px solid var(--text);
+}
+
+.amount {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.amount > :first-child {
+  min-width: 0;
+}
+
+.amount > :last-child {
+  flex: none;
+}
+
+.guide-mark {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.guide-mark .mark,
+.guide-mark .dot {
+  margin: 0;
+  stroke: var(--text);
+}
+
+.guide-mark .dot {
+  fill: var(--text);
+}
+
+.print-set {
+  gap: 0.375rem;
+}
+
+.print-set .heading > span {
+  font-size: 0.875rem;
+  color: var(--text-soft);
+}
+
+.print-set label {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  min-height: 3.75rem;
+  border-bottom: 1px solid var(--line);
+  line-height: 1.375rem;
+}
+
+.print-set input {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+  accent-color: var(--blue);
+}
+
+@page {
+  size: A4;
+  margin: 12.5mm;
+}
+
+@media print {
+  #root:has(> .papers) {
+    display: block;
+    max-width: none;
+    min-height: 0;
+  }
+
+  #root:has(> .papers) > :not(.papers) {
+    display: none;
+  }
+
+  .papers {
+    display: block;
+    overflow: visible;
+    padding: 0;
+    background: none;
+  }
+
+  .papers::before,
+  .papers::after {
+    content: none;
+  }
+
+  .paper {
+    overflow: visible;
+    width: auto;
+    height: auto;
+    border: 0;
+  }
+
+  .paper:not(:last-of-type) {
+    break-after: page;
+  }
+
+  .paper > div {
+    width: 698px;
+    height: 1020px;
+    transform: none;
+  }
+
+  .paper > div > * {
+    translate: none;
+  }
+}

@@ -1,4 +1,4 @@
-import type { Gauge, Size, SourceKind, Work, Yarn } from '@amizu/contract';
+import type { SourceKind, Work, Yarn } from '@amizu/contract';
 import { type ReactNode, useState } from 'react';
 import { ConfirmSheet } from './confirm-sheet.tsx';
 import { changeVisibility, deleteWork, getWork, messageOf, photoUrl } from './api.ts';
@@ -7,13 +7,14 @@ import { PHOTO_VIEWS, SOURCE_KINDS, VISIBILITIES } from './labels.ts';
 import { Alert, Header, Link, LoadFailed, Loading } from './parts.tsx';
 import { goTo } from './path.ts';
 import { momentText } from './pattern-text.ts';
-import { PatternView } from './pattern-view.tsx';
+import { patternBase, PatternView } from './pattern-view.tsx';
 import { Sheet } from './sheet.tsx';
 import { useCopy } from './use-copy.ts';
 import { useLoaded } from './use-loaded.ts';
 import { useMounted } from './use-mounted.ts';
 import { useWide } from './use-wide.ts';
 import { StatusBadge } from './work-list.tsx';
+import { gaugeText, sizeText } from './work-text.ts';
 
 type Tab = 'work' | 'pattern';
 
@@ -97,6 +98,13 @@ export function WorkDetail(props: { id: string; tab: Tab; number?: number | unde
             <Link to={`/works/${id}/versions`} className="version-link">
               <Icon name="clock" />
               版の履歴
+            </Link>
+            <Link
+              to={`${patternBase(id, props.number ?? latest.number, latest.number)}/print`}
+              className="version-link"
+            >
+              <Icon name="print" />
+              印刷
             </Link>
           </>
         )}
@@ -236,21 +244,6 @@ const Fact = ({ name, children }: { name: string; children: ReactNode }) =>
     </div>
   ) : null;
 
-const sizeText = ({ heightMm, widthMm, depthMm }: Size) => {
-  const parts = [
-    heightMm !== null && `高さ ${String(heightMm)}`,
-    widthMm !== null && `幅 ${String(widthMm)}`,
-    depthMm !== null && `奥行き ${String(depthMm)}`,
-  ].filter(Boolean);
-  return parts.length > 0 && `${parts.join('、')} mm`;
-};
-const gaugeText = ({ stitchMm, roundMm }: Gauge) =>
-  [
-    stitchMm !== null && `1 目 ${String(stitchMm)} mm`,
-    roundMm !== null && `1 段 ${String(roundMm)} mm`,
-  ]
-    .filter(Boolean)
-    .join('、');
 const yarnList = (yarns: Yarn[]) =>
   yarns.length > 0 && (
     <ul>

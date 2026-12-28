@@ -28,3 +28,20 @@ export function goBack(fallback: string): void {
   if (state?.fromApp) window.history.back();
   else goTo(fallback, { replace: true });
 }
+
+/** 1 つ前の画面に戻ってから、そこを `path` の画面に置き換える。戻る操作の回数を増やさずに、決まった画面へ出す */
+export function goBackTo(path: string): void {
+  const state = window.history.state as typeof FROM_APP | null;
+  if (!state?.fromApp) {
+    goTo(path, { replace: true });
+    return;
+  }
+  window.addEventListener(
+    'popstate',
+    () => {
+      goTo(path, { replace: true });
+    },
+    { once: true },
+  );
+  window.history.back();
+}

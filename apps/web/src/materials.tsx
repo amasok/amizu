@@ -6,9 +6,9 @@ import {
   summarizeMaterials,
 } from '@amizu/pattern';
 import { Icon } from './icons.tsx';
-import { Header, LoadFailed, Loading } from './parts.tsx';
+import { Header, Link, LoadFailed, Loading } from './parts.tsx';
 import { loadWorkAndPattern, patternKey } from './pattern-data.ts';
-import { hasLooseParts, yarnUseText } from './pattern-text.ts';
+import { hasLooseParts, toolsText, yarnUseText } from './pattern-text.ts';
 import { Unreadable } from './pattern-view.tsx';
 import { useLoaded } from './use-loaded.ts';
 
@@ -35,7 +35,13 @@ export function MaterialsPage({ id, number }: { id: string; number: number | und
   const note = loaded ? `${work.name}、版 ${String(loaded.version.number)}` : work.name;
   return (
     <>
-      <Header title="材料" note={note} back={back} />
+      <Header title="材料" note={note} back={back}>
+        {loaded?.pattern && (
+          <Link to={back.replace(/\/pattern$/, '') + '/print'} className="icon-button" label="印刷">
+            <Icon name="print" />
+          </Link>
+        )}
+      </Header>
       <main className="materials">
         {!loaded ? (
           <p>まだ編み図がありません。</p>
@@ -54,11 +60,6 @@ function Materials({ work, pattern }: { work: Work; pattern: Pattern }) {
   const yarns = new Map(materials.yarns.map((yarn) => [yarn.id, yarn]));
   const counts = new Map(materials.accessories.map(({ id, count }) => [id, count]));
   const { accessories, parts } = pattern;
-  const tools = [
-    work.hookSize && `かぎ針 ${work.hookSize}`,
-    'とじ針',
-    parts.some(({ stuffing }) => stuffing !== 'none') && '手芸綿',
-  ].filter(Boolean);
   return (
     <>
       <h2>糸</h2>
@@ -108,7 +109,7 @@ function Materials({ work, pattern }: { work: Work; pattern: Pattern }) {
         </small>
       )}
       <h2>道具など</h2>
-      <p className="tools">{tools.join('、')}</p>
+      <p className="tools">{toolsText(work.hookSize, parts)}</p>
       {hasLooseParts(accessories) && (
         <div className="caution">
           <Icon name="warning" />
