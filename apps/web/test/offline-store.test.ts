@@ -270,7 +270,7 @@ describe('使えない端末と、壊れた控え', () => {
     const hold = { userId: 'hana', epoch: 'x' };
     expect(await store.epoch()).toBeNull();
     expect(await store.enter(HANA, 'x')).toBeNull();
-    expect(await store.owner()).toBeNull();
+    expect(await store.owner()).toBeUndefined();
     expect(await store.saveWork(hold, bear, true)).toBe(false);
     expect(await store.held(hold)).toBeNull();
     await expect(store.clear()).resolves.toBeUndefined();
@@ -278,7 +278,7 @@ describe('使えない端末と、壊れた控え', () => {
 
   it('開いたまま応えない端末でも、待ち続けない', async () => {
     vi.stubGlobal('indexedDB', { open: () => ({}) });
-    expect(await createStore({ openWait: 1 }).owner()).toBeNull();
+    expect(await createStore({ openWait: 1 }).owner()).toBeUndefined();
   });
 
   it('壊れた中身は、ないものとして扱う', async () => {

@@ -188,6 +188,23 @@ describe('サーバーが読ませないとき', () => {
     await expect(api.getWork('bear')).rejects.toMatchObject({ code: 'no_copy' });
   });
 
+  it('控えを開けず、だれのものか分からないまま 401 を受けたら、次に開く前に消す', async () => {
+    const { fake } = await signedIn();
+    fake.routes['GET /session'] = failure('unauthorized', 401);
+    const device = indexedDB;
+    vi.stubGlobal('indexedDB', { open: () => ({}) });
+    const starting = (await load()).api.getSession();
+    // 開くのをあきらめる時間まで進める
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await starting).toBeNull();
+
+    vi.stubGlobal('indexedDB', device);
+    fake.goOffline();
+    const { api } = await load();
+    await expect(api.getSession()).rejects.toMatchObject({ code: 'offline' });
+    await hasNothing();
+  });
+
   it.each([
     ['500', failure('internal_error', 500)],
     ['HTML の 429 (無料枠の超過)', () => new Response('<html>', { status: 429 })],

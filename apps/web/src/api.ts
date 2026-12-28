@@ -132,13 +132,22 @@ let writes = 0;
 /** 圏外でログアウトした印。サーバーのセッションを消すまで、ほかの要求を送らない */
 const leaving = markOf('amizu-logout');
 
+interface Options extends RequestInit {
+  /**
+   * 写真と、裏の読み込み。これだけが届かないこと (広告を止める道具など) があるので、
+   * 失敗しても圏外とは決めずに、ログインの確かめが届くかで決める
+   */
+  isMinor?: boolean;
+}
+
 /** 応答がなければ、投げる。サーバーに届いたかも、ここで決める */
-async function fetchApi(path: string, init: RequestInit): Promise<Response> {
+async function fetchApi(path: string, { isMinor = false, ...init }: Options): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(`/api${path}`, init);
   } catch {
-    connection.lost();
+    if (isMinor) connection.doubt();
+    else connection.lost();
     throw new ApiError('offline');
   }
   connection.reached();
@@ -164,7 +173,7 @@ async function respond(
   method: string,
   path: string,
   body?: unknown,
-  init: RequestInit = {},
+  init: Options = {},
 ): Promise<Response> {
   await finishLeaving();
   // 送る前の持ち主。この後に別のタブでログインし直した控えは消さない
@@ -197,6 +206,7 @@ async function respond(
   if (owner && (why === 'unauthorized' || owner.session.userId === user)) {
     await store.clear(owner.hold.epoch);
   }
+  if (owner === undefined && why === 'unauthorized') store.clearNext();
   throw error;
 }
 
@@ -204,7 +214,7 @@ async function send(
   method: string,
   path: string,
   body?: unknown,
-  init?: RequestInit,
+  init?: Options,
 ): Promise<unknown> {
   const response = await respond(method, path, body, init);
   if (response.status === 204) return null;
@@ -493,10 +503,11 @@ export const onWorksRead = (listener: typeof onRead): void => {
   onRead = listener;
 };
 
+const sendMinor = (path: string) => send('GET', path, undefined, { isMinor: true });
 /** 待つ間に変更を送っていたら、古い中身かもしれないので投げる。残りは次の回に読む */
 async function sendUnlessWritten(path: string): Promise<unknown> {
   const before = writes;
-  const content = await send('GET', path);
+  const content = await sendMinor(path);
   if (before !== writes) throw new ApiError('conflict');
   return content;
 }
@@ -505,13 +516,15 @@ async function sendUnlessWritten(path: string): Promise<unknown> {
 export const background = {
   works: async () => workListSchema.parse(await sendUnlessWritten('/works')).works,
   work: async (id: string) => workSchema.parse(await sendUnlessWritten(at(id))),
-  versions: async (id: string) =>
-    versionListSchema.parse(await send('GET', versionsAt(id))).versions,
+  versions: async (id: string) => versionListSchema.parse(await sendMinor(versionsAt(id))).versions,
   version: async (id: string, number: number) =>
-    patternVersionSchema.parse(await send('GET', `${versionsAt(id)}/${String(number)}`)),
+    patternVersionSchema.parse(await sendMinor(`${versionsAt(id)}/${String(number)}`)),
   photo: async (workId: string, id: string): Promise<Blob> => {
     // 控えに残すので、ブラウザのキャッシュには残さない。ログアウトで消せないため
-    const response = await respond('GET', photoAt(workId, id), undefined, { cache: 'no-store' });
+    const response = await respond('GET', photoAt(workId, id), undefined, {
+      cache: 'no-store',
+      isMinor: true,
+    });
     try {
       return await response.blob();
     } catch {

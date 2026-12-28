@@ -161,6 +161,38 @@ test('圏外で開き直しても、見ることと印刷ができる。直す�
   expect(errors).toEqual([]);
 });
 
+test('写真だけが届かない端末でも、圏外にせず、要求をくり返さない', async ({ page }) => {
+  // 控えを残せない端末では、写真を毎回サーバーから読む
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(window, 'indexedDB');
+    Reflect.deleteProperty(Window.prototype, 'indexedDB');
+  });
+  await page.clock.install();
+  await signIn(page, 'offline-10@example.com');
+  await bear(page).click();
+  await link(page, '写真を足す').click();
+  await page
+    .locator('input[type=file]')
+    .first()
+    .setInputFiles([await picture(page, 'a.jpg')]);
+  await button(page, '保存する').click();
+  await expect(title(page, '見本のくま')).toBeVisible();
+
+  await page.route('**/api/works/*/photos/*', (route) => route.abort());
+  const sent: string[] = [];
+  page.on('request', (request) => sent.push(new URL(request.url()).pathname));
+  const countOf = (path: string) => sent.filter((one) => one === path).length;
+  await page.goto('/');
+  await expect(page.getByRole('main').getByText('読めません')).toBeVisible();
+  // 画面の時計で 20 秒。止まらなければ、1 回進めるたびに増える
+  for (let i = 0; i < 40; i += 1) await page.clock.runFor(500);
+  // 開いたときと、写真が届かないので確かめたとき
+  expect(countOf('/api/session')).toBeLessThanOrEqual(2);
+  expect(countOf('/api/works')).toBe(1);
+  await expect(band(page)).toBeHidden();
+  await expect(link(page, '作品を登録')).toBeEnabled();
+});
+
 test('書いている途中で圏外になっても、入力は残り、つながれば登録できる', async ({
   page,
   context,
