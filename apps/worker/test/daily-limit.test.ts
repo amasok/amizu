@@ -93,7 +93,7 @@ it.each(['0', '', 'x', '-1'])('上限が %j なら、何も書かせない', asy
 it('1 人が登録できる数に上限がある', async () => {
   const server = new Server();
   const a = server.person('a@example.com');
-  await a.create();
+  const { id } = await a.create();
   await env.DB.prepare(
     `WITH RECURSIVE n (i) AS (SELECT 2 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
      INSERT INTO works SELECT 'w' || i, owner_id, visibility, status, version, name, source_kind,
@@ -103,6 +103,8 @@ it('1 人が登録できる数に上限がある', async () => {
     .bind(LIMITS.worksPerPerson)
     .run();
   expect(await count('works')).toBe(LIMITS.worksPerPerson);
+  // 最後の 1 つの送り直しは、数が増えないので通す
+  expect((await a.post({ id, name: 'x' })).status).toBe(201);
   expect(await outcome(await a.post({ name: 'x' }))).toEqual([409, 'too_many_works']);
   expect((await server.person('b@example.com').post({ name: 'x' })).status).toBe(201);
 });
