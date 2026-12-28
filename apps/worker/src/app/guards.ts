@@ -65,6 +65,10 @@ export function clientKey(ip: string | undefined): string {
     .join(':');
 }
 
+/** 要求を受けた、このサーバーの origin。手元のほかでは、暗号化していない要求なら null */
+export const secureOrigin = ({ protocol, origin }: URL, environment: string): string | null =>
+  protocol === 'https:' || environment === 'local' ? origin : null;
+
 export function isOwnOrigin(origin: string | undefined, url: URL, environment: string): boolean {
   if (origin === undefined) return false;
   // 手元では、別のポートの dev:web からも使う

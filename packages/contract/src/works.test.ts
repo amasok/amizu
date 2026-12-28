@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { LINE as PATTERN_LINE } from '../../pattern/src/schema.ts';
+import { LINE, TEXT } from './text.ts';
 import { LIMITS, updateWorkSchema, workFieldsSchema } from './works.ts';
 
 const accepts = (value: unknown) => workFieldsSchema.safeParse(value).success;
@@ -26,6 +28,10 @@ describe('登録', () => {
     ['メモに制御文字', { name: 'a', memo: '\0' }],
     ['見えない文字だけの名前', { name: '\u200B' }],
     ['文字の向きを変える名前', { name: 'a\u202Eb' }],
+    ['文字の向きを変えるメモ', { name: 'a', memo: 'a\n\u202Eb' }],
+    ['文字の向きを分けるメモ', { name: 'a', memo: '\u2066a\u2069' }],
+    ['見えないタグ文字の名前', { name: 'a\u{E0061}' }],
+    ['見えないタグ文字のメモ', { name: 'a', memo: 'a\u{E0001}\u{E007F}' }],
     ['行の区切りのある名前', { name: 'a\u2028b' }],
     ['サロゲートの片割れの名前', { name: '\uD800' }],
     ['サロゲートの片割れのメモ', { name: 'a', memo: '\uDC00' }],
@@ -42,8 +48,10 @@ describe('登録', () => {
     expect(accepts(value)).toBe(false);
   });
 
-  it('つないだ絵文字は使える', () => {
-    expect(accepts({ name: '👩‍👧🧶' })).toBe(true);
+  it('つないだ絵文字と、漢字の異体字は使える', () => {
+    for (const text of ['👩‍👧🧶', '葛\u{E0100}', '❤️']) {
+      expect(accepts({ name: text, memo: `${text}\n\t${text}` })).toBe(true);
+    }
   });
 
   it('長さと個数は、上限までを受け付ける', () => {
@@ -61,6 +69,26 @@ describe('登録', () => {
     expect(accepts({ name: 'a', sourceKind: 'mascot', target: { size, yarns: [yarn] } })).toBe(
       true,
     );
+  });
+});
+
+describe('使える文字', () => {
+  /** 断る文字 */
+  const refusedBy = (pattern: RegExp) =>
+    Array.from({ length: 0x110000 }, (_, code) => code).filter(
+      (code) => !pattern.test(String.fromCodePoint(code)),
+    );
+
+  it('作品と編み図で、1 行の欄に入れられる文字が同じ', () => {
+    expect(PATTERN_LINE.flags).toBe(LINE.flags);
+    expect(refusedBy(PATTERN_LINE)).toEqual(refusedBy(LINE));
+  });
+
+  it('メモで余分に使えるのは、改行・タブと、行と段落の区切りだけ', () => {
+    const memo = new Set(refusedBy(TEXT));
+    const more = refusedBy(LINE).filter((code) => !memo.has(code));
+    expect(more).toEqual([0x09, 0x0a, 0x0d, 0x2028, 0x2029]);
+    expect(memo.size).toBe(refusedBy(LINE).length - more.length);
   });
 });
 

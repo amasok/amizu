@@ -36,9 +36,9 @@ export async function discardExpired(env: Env, now: number): Promise<void> {
       .delete(emailCodes)
       .where(
         inArray(
-          emailCodes.email,
+          emailCodes.id,
           db
-            .select({ email: emailCodes.email })
+            .select({ id: emailCodes.id })
             .from(emailCodes)
             .where(lte(emailCodes.expiresAt, now))
             .limit(AT_ONCE),

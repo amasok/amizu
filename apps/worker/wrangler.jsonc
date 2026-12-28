@@ -42,7 +42,8 @@
     { "binding": "DB", "database_name": "amizu-local", "migrations_dir": "migrations" },
   ],
   "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "amizu-photos-local" }],
-  // 順に、ログインを試せる回数 (接続元ごと)、/mcp を呼べる回数 (接続元ごと・トークンごと)。
+  // 順に、ログインを試せる回数 (接続元ごと)、/mcp を呼べる回数 (接続元ごと・トークンごと)、
+  // 作品の一覧のツールを呼べる回数 (人ごと)。
   // 手元では、画面のテストを並行して流せる大きさにする
   "ratelimits": [
     {
@@ -58,6 +59,11 @@
     {
       "name": "MCP_TOKEN_LIMITER",
       "namespace_id": "5103",
+      "simple": { "limit": 1000, "period": 60 },
+    },
+    {
+      "name": "MCP_LIST_LIMITER",
+      "namespace_id": "5104",
       "simple": { "limit": 1000, "period": 60 },
     },
   ],
@@ -103,6 +109,11 @@
           "namespace_id": "5203",
           "simple": { "limit": 60, "period": 60 },
         },
+        {
+          "name": "MCP_LIST_LIMITER",
+          "namespace_id": "5204",
+          "simple": { "limit": 10, "period": 60 },
+        },
       ],
     },
     "production": {
@@ -141,6 +152,11 @@
           "name": "MCP_TOKEN_LIMITER",
           "namespace_id": "5303",
           "simple": { "limit": 60, "period": 60 },
+        },
+        {
+          "name": "MCP_LIST_LIMITER",
+          "namespace_id": "5304",
+          "simple": { "limit": 10, "period": 60 },
         },
       ],
     },

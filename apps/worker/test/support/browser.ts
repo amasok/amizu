@@ -13,6 +13,13 @@ export class Browser {
     this.server = server;
   }
 
+  /** 同じ Cookie を持つ別のタブ */
+  tab(): Browser {
+    const copy = new Browser(this.server);
+    for (const [name, value] of this.cookies) copy.cookies.set(name, value);
+    return copy;
+  }
+
   async send(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
     const entering = path.startsWith('/login');
     if (method !== 'GET' && !entering) this.user ??= await this.whoAmI();
@@ -84,6 +91,10 @@ export class Browser {
     return this.post('/login/passkey', await key.assert(await this.challenge(), userId, overrides));
   }
 }
+
+/** 応答のヘッダ。番号を申し込んだブラウザの乱数だけは、毎回違うので伏せる */
+export const headersOf = ({ headers }: Response) =>
+  [...headers].map(([name, value]) => [name, value.replace(/(-code=)[\w-]{43};/, '$1x;')]);
 
 export const codeIn = (text = '') => /[0-9]{6}/.exec(text)?.[0] ?? '';
 /** `code` と違う番号 */

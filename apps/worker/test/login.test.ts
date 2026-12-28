@@ -5,7 +5,7 @@ import { isAllowed } from '../src/auth/allowed.ts';
 import { periodsAt } from '../src/auth/counts.ts';
 import { clientKey } from '../src/app/guards.ts';
 import { Authenticator, type Overrides } from './support/authenticator.ts';
-import { Browser, codeIn, wrong } from './support/browser.ts';
+import { Browser, codeIn, headersOf, wrong } from './support/browser.ts';
 import { metered } from './support/metered.ts';
 import { count, jpeg, ORIGIN, outcome, Server, SESSION } from './support/server.ts';
 
@@ -58,10 +58,11 @@ describe('番号の申し込み', () => {
   it('許可していないアドレスは、応答が同じで、D1 に書かず、メールも送らない', async () => {
     const { DB, written } = metered(env.DB);
     const server = new Server({ DB });
+    const browser = new Browser(server);
     const answers = [];
     for (const email of [STRANGER, A]) {
-      const response = await new Browser(server).post('/login/code', { email });
-      answers.push([response.status, await response.text(), [...response.headers]]);
+      const response = await browser.post('/login/code', { email });
+      answers.push([response.status, await response.text(), headersOf(response)]);
       if (email === STRANGER) {
         expect(written()).toBe(0);
         expect(server.mails).toEqual([]);
@@ -72,9 +73,10 @@ describe('番号の申し込み', () => {
     const { waits } = server;
     waits.length = 0;
     const before = written();
-    const unknown = await new Browser(server).checkCode(STRANGER, '000000');
+    const unknown = await browser.checkCode(STRANGER, '000000');
     expect(written()).toBe(before);
-    const known = await new Browser(server).checkCode(A, wrong(codeIn(server.mails[0]?.text)));
+    const known = await browser.checkCode(A, wrong(codeIn(server.mails[0]?.text)));
+    expect(written()).toBe(before + 1);
     expect([await outcome(unknown), await outcome(known)]).toEqual([BAD_CODE, BAD_CODE]);
     expect(waits).toEqual([300, 300]);
   });
@@ -147,7 +149,9 @@ describe('番号でのログイン', () => {
       email: A,
       hasPasskey: false,
     });
-    const [cookie = ''] = response.headers.getSetCookie();
+    const [cookie = ''] = response.headers
+      .getSetCookie()
+      .filter((line) => line.startsWith(SESSION));
     const [value, ...attributes] = cookie.split('; ');
     expect(value).toMatch(/^__Host-amizu-session=[\w-]{43}$/);
     expect(attributes.sort()).toEqual([
@@ -208,9 +212,10 @@ describe('番号でのログイン', () => {
 
   it('同時に 2 つ確かめても、1 回だけ通る', async () => {
     const server = new Server();
-    const code = await new Browser(server).requestCode(A);
+    const browser = new Browser(server);
+    const code = await browser.requestCode(A);
     const responses = await Promise.all(
-      Array.from({ length: 4 }, () => new Browser(server).checkCode(A, code)),
+      Array.from({ length: 4 }, () => browser.tab().checkCode(A, code)),
     );
     expect(responses.map(({ status }) => status).sort()).toEqual([200, 400, 400, 400]);
     expect([await count('sessions'), await count('users')]).toEqual([1, 1]);
@@ -223,6 +228,97 @@ describe('番号でのログイン', () => {
     server.env.ALLOWED_EMAILS = B;
     expect(await outcome(await browser.checkCode(A, code))).toEqual(BAD_CODE);
     expect([await count('users'), await count('sessions')]).toEqual([0, 0]);
+  });
+});
+
+describe('番号と、申し込んだブラウザ', () => {
+  const COOKIE = '__Host-amizu-code';
+
+  it('申し込むと、どのアドレスにも同じ形の Cookie を渡す。送り直しでは変えず、入ると消す', async () => {
+    const server = new Server();
+    const lines = [];
+    for (const email of [STRANGER, A]) {
+      const browser = new Browser(server);
+      const response = await browser.post('/login/code', { email });
+      const [line = ''] = response.headers.getSetCookie();
+      expect(browser.cookies.get(COOKIE)).toMatch(/^[\w-]{43}$/);
+      lines.push(line.replace(browser.cookies.get(COOKIE) ?? '', 'x'));
+      const before = browser.cookies.get(COOKIE);
+      await browser.post('/login/code', { email });
+      expect(browser.cookies.get(COOKIE)).toBe(before);
+    }
+    const [first = '', second] = lines;
+    expect(first).toBe(second);
+    expect(first.split('; ').sort()).toEqual(
+      [`${COOKIE}=x`, 'HttpOnly', 'Max-Age=600', 'Path=/', 'SameSite=Strict', 'Secure'].sort(),
+    );
+    const browser = new Browser(server);
+    await browser.loginByCode(A);
+    expect(browser.cookies.has(COOKIE)).toBe(false);
+  });
+
+  it('形の違う Cookie は使わず、新しい乱数に替える', async () => {
+    const browser = new Browser(new Server());
+    browser.cookies.set(COOKIE, 'x');
+    const code = await browser.requestCode(A);
+    expect(browser.cookies.get(COOKIE)).toMatch(/^[\w-]{43}$/);
+    expect((await browser.checkCode(A, code)).status).toBe(200);
+  });
+
+  it('ほかのブラウザでは、正しい番号でも入れず、間違いも本人の番号に数えない', async () => {
+    const { DB, written } = metered(env.DB);
+    const server = new Server({ DB });
+    const owner = new Browser(server);
+    const code = await owner.requestCode(A);
+    const [without, other] = [new Browser(server), new Browser(server)];
+    await other.requestCode(B);
+    const before = written();
+    for (let i = 0; i < 6; i++) {
+      for (const browser of [without, other]) {
+        expect(await outcome(await browser.checkCode(A, code))).toEqual(BAD_CODE);
+        expect(await outcome(await browser.checkCode(A, wrong(code)))).toEqual(BAD_CODE);
+      }
+    }
+    expect(written()).toBe(before);
+    expect((await owner.checkCode(A, code)).status).toBe(200);
+  });
+
+  it('同じアドレスをほかのブラウザで申し込んでも、前の番号はそのまま使える', async () => {
+    const server = new Server();
+    const [owner, other] = [new Browser(server), new Browser(server)];
+    const code = await owner.requestCode(A);
+    const theirs = await other.requestCode(A);
+    for (let i = 0; i < 5; i++) await other.checkCode(A, wrong(theirs));
+    expect(await outcome(await other.checkCode(A, theirs))).toEqual(BAD_CODE);
+    expect((await owner.checkCode(A, code)).status).toBe(200);
+  });
+
+  it('上限に届いて送れなかったときも、前に届いた番号は使える', async () => {
+    const server = new Server({ MAIL_DAILY_LIMIT: '2' });
+    const browser = new Browser(server);
+    const code = await browser.requestCode(A);
+    expect(await browser.requestCode(A)).toBe('');
+    expect((await browser.checkCode(A, code)).status).toBe(200);
+  });
+
+  it('1 つのアドレスで同時に使える番号は 5 つまで。送り直しと、ほかのアドレスは断らない', async () => {
+    const { DB, written } = metered(env.DB);
+    const server = new Server({ DB, MAIL_DAILY_LIMIT: '100' });
+    // 1 時間の上限をまたぐ
+    server.time += 59 * MINUTE;
+    const browsers = Array.from({ length: 5 }, () => new Browser(server));
+    const codes: string[] = [];
+    for (const browser of browsers) codes.push(await browser.requestCode(A));
+    server.time += 2 * MINUTE;
+    const before = written();
+    expect(await new Browser(server).requestCode(A)).toBe('');
+    expect(written()).toBe(before);
+    expect(await new Browser(server).requestCode(B)).not.toBe('');
+    const again = await browsers[0]?.requestCode(A);
+    expect(again).not.toBe('');
+    expect((await browsers[4]?.checkCode(A, codes[4] ?? ''))?.status).toBe(200);
+    server.time += 10 * MINUTE;
+    expect(await new Browser(server).requestCode(A)).not.toBe('');
   });
 });
 
@@ -553,7 +649,7 @@ describe('ログインの書き込みの守り', () => {
 describe('メールと行の上限', () => {
   it('1 つのアドレスには 1 時間に 5 通まで。届いた後は、1 行も書かない', async () => {
     const { DB, written } = metered(env.DB);
-    const server = new Server({ DB });
+    const server = new Server({ DB, MAIL_DAILY_LIMIT: '100' });
     const browser = new Browser(server);
     for (let i = 0; i < 5; i++) expect(await browser.requestCode(A)).not.toBe('');
     const before = written();
@@ -574,6 +670,19 @@ describe('メールと行の上限', () => {
       [A, B, A, B].map((email) => new Browser(server).post('/login/code', { email })),
     );
     expect(server.mails).toHaveLength(2);
+    server.time += period;
+    expect(await new Browser(server).requestCode(A)).not.toBe('');
+  });
+
+  it.each<[string, Partial<Env>, number]>([
+    ['1 日', { MAIL_DAILY_LIMIT: '5' }, DAY],
+    ['1 か月', { MAIL_MONTHLY_LIMIT: '5' }, 4 * DAY],
+  ])('1 人が使えるのは、%s の半分まで。もう 1 人には届く', async (_name, settings, period) => {
+    const server = new Server(settings);
+    const sent = [];
+    for (let i = 0; i < 4; i++) sent.push(await new Browser(server).requestCode(A));
+    expect(sent.map((code) => code !== '')).toEqual([true, true, false, false]);
+    expect(await new Browser(server).requestCode(B)).not.toBe('');
     server.time += period;
     expect(await new Browser(server).requestCode(A)).not.toBe('');
   });
@@ -635,11 +744,11 @@ describe('メールと行の上限', () => {
     };
     let code = '';
     // 間違いの 5 行と、使って消す 1 行を、先に数えておく
-    expect(await measure(async () => (code = await browser.requestCode(A)))).toEqual([11, 5]);
+    expect(await measure(async () => (code = await browser.requestCode(A)))).toEqual([13, 7]);
     expect(await measure(() => browser.checkCode(A, wrong(code)))).toEqual([0, 1]);
     // 初めての人。前のセッションがないので 1 行少ない。番号を消す 1 行は、数えてある
     expect(await measure(() => browser.checkCode(A, code))).toEqual([5, 5]);
-    expect(await measure(() => browser.loginByCode(A))).toEqual([14, 9]);
+    expect(await measure(() => browser.loginByCode(A))).toEqual([16, 11]);
 
     const key = await Authenticator.create();
     const userId = await userIdOf(A);

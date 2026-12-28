@@ -242,6 +242,8 @@ git push origin v0.1.0
 
 GitHub の Actions で、版とコミットを見てから承認する。30 日で期限が切れる。出さないことにしたタグは、待たせたままにせず断る。出たら、6 を `amizu.kounoco.net` でも行う。
 
+URL を人に知らせる前に、使う人の全員がログインし、パスキーを登録しておく。メールの番号は 1 人 1 日 5 通までなので、尽きても入れるようにするため。
+
 ## 実環境で確かめること
 
 手元と CI では確かめられないもの。先に開発環境で、架空の作品だけを使って行う。
@@ -252,6 +254,7 @@ GitHub の Actions で、版とコミットを見てから承認する。30 日�
 | 実機のパスキー | iPhone と Mac で、足す・ログアウトする・パスキーで入る。本番と開発環境のパスキーが混ざらない |
 | iPhone の HEIC | 写真のアプリから選んで足せる。向きが正しい。開けなければ、画面が知らせる |
 | `get_photo` の CPU 時間 | 1.5 MB に近い写真を、エージェントから 10 回ほど読む。Worker の Metrics の CPU Time が 10 ms に収まり、Errors に Exceeded CPU がない |
+| 写真を足すときの CPU 時間 | 大きい写真を何枚か足す。CPU Time が 10 ms に収まり、Errors に Exceeded CPU がない |
 | クラウドのエージェントが写真を読む方法 | `get_work` の URL と、`get_photo` の画像の、どちらで写真の中身を答えられるか |
 
 - エージェントのつなぎ方は [README](../README.md)。URL を読めない理由が、エージェントの側の通信の制限なら、`get_photo` を使う
@@ -264,6 +267,18 @@ GitHub の Actions で、版とコミットを見てから承認する。30 日�
 - 版は、機能を足したら真ん中、直しだけなら右端を上げる。タグは付け替えない
 - **マイグレーションは、1 つ前の版のコードでも動く形にする。** 先に流してから新しいコードを出すので、間の少しの時間と、コードを戻したときは、古いコードが新しい表を使う。列や表を消すのは、使わなくなった次のリリースにする
 - 使える人を変えるときは、`ALLOWED_EMAILS` を置き直す。すぐに効く。足す人だけでなく、全員分を書く
+- 外した人を、もう一度使えるようにするときは、**`ALLOWED_EMAILS` に戻す前に**、その人のログインの記録を消す。外している間は断るだけなので、消さずに戻すと、期限の中のセッションとトークンもまた使えるようになる
+
+  ```sh
+  cd apps/worker
+  npx wrangler login
+  npx wrangler d1 execute amizu --remote --command "
+    DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE email = '<小文字のアドレス>');
+    DELETE FROM tokens WHERE user_id IN (SELECT id FROM users WHERE email = '<小文字のアドレス>');
+    DELETE FROM email_codes WHERE email = '<小文字のアドレス>';"
+  ```
+
+  端末をなくしたなど、パスキーも信用できないときは、同じ形で `passkeys` も消す。作品・写真・編み図は残る。開発環境は `amizu-dev`。終わったら `npx wrangler logout`
 
 ## 戻す
 

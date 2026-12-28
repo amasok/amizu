@@ -175,7 +175,7 @@ export function photoStore(
       workId: string,
       id: string,
       view: PhotoView,
-      jpeg: ArrayBuffer,
+      jpeg: Uint8Array<ArrayBuffer>,
     ): Promise<Result<Photo>> {
       const added = await find(workId, id);
       if (added) return done(added);

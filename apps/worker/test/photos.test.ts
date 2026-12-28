@@ -263,7 +263,7 @@ describe('上限', () => {
     expect(await storage()).toEqual({ counted: 900, actual: 900 });
     // ちょうどまでは入る
     expect((await b.upload(theirs, { content: jpeg(100) })).status).toBe(200);
-    expect(await outcome(await b.upload(theirs, { content: jpeg(4) }))).toEqual([
+    expect(await outcome(await b.upload(theirs, { content: jpeg(27) }))).toEqual([
       409,
       'storage_full',
     ]);

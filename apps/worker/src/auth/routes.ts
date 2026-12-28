@@ -23,9 +23,12 @@ import { matchCode, sendCode, spendCode } from './codes.ts';
 import {
   challengeCookie,
   clearChallenge,
+  clearCodeBrowser,
   clearSession,
+  codeBrowser,
   sessionToken,
   setChallenge,
+  setCodeBrowser,
   setSession,
 } from './cookies.ts';
 import { rowsCount, take } from './counts.ts';
@@ -41,6 +44,7 @@ import {
   verifyNewPasskey,
   verifyPasskey,
 } from './passkeys.ts';
+import { randomToken } from './secrets.ts';
 import { tokensOf } from '../tokens/store.ts';
 import { endOtherSessions, endSession, isFresh, ROWS_TO_START, startSession } from './sessions.ts';
 import { addUser, findUserId, ROWS_TO_ADD_USER } from './users.ts';
@@ -103,8 +107,13 @@ export function loginRoutes({ now, send, wait }: LoginTools) {
     const { email } = body;
     // 設定が足りなければ、どのアドレスでも同じに断る
     const destination = mailDestination(c.env, new URL(c.req.url));
+    // 番号は、申し込んだブラウザだけで使える。送り直しでは同じ乱数を使い、上限に届いて送らないときは前の番号を残す
+    const browser = codeBrowser(c) ?? randomToken();
+    setCodeBrowser(c, browser);
     later(c, 'login_mail_failed', () =>
-      sendCode(c.env, email, now(), (code) => mailCode(destination, send, email, code)),
+      sendCode(c.env, { email, browser }, now(), (code) =>
+        mailCode(destination, send, email, code),
+      ),
     );
     return c.json({}, 202);
   });
@@ -114,7 +123,11 @@ export function loginRoutes({ now, send, wait }: LoginTools) {
     if (!body) return failure(c, 400, 'invalid_code');
     const { email, code } = body;
     const { DB, ALLOWED_EMAILS } = c.env;
-    const [matched] = await Promise.all([matchCode(c.env, email, code, now()), wait(LEAST_TIME)]);
+    const browser = codeBrowser(c);
+    const [matched] = await Promise.all([
+      browser === undefined ? null : matchCode(c.env, { email, browser }, code, now()),
+      wait(LEAST_TIME),
+    ]);
     // 番号を送った後に、許可の一覧から外れていることがある
     if (!matched || !isAllowed(ALLOWED_EMAILS, email)) return failure(c, 400, 'invalid_code');
     const known = await findUserId(DB, email);
@@ -122,6 +135,7 @@ export function loginRoutes({ now, send, wait }: LoginTools) {
     // 枠が尽きていれば、番号を使い終えずに断る。枠が戻ってから、同じ番号で入れるようにするため
     if (!(await takeRows(c, rows))) return failure(c, 429, 'login_limit');
     if (!(await spendCode(DB, matched, now()))) return failure(c, 400, 'invalid_code');
+    clearCodeBrowser(c);
     return enter(c, known ?? (await addUser(DB, email, now())), email);
   });
 

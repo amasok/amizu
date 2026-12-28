@@ -76,6 +76,7 @@ describe('デプロイ用の設定', () => {
       { name: 'LOGIN_LIMITER', simple: { limit: 10, period: 60 } },
       { name: 'MCP_CLIENT_LIMITER', simple: { limit: 120, period: 60 } },
       { name: 'MCP_TOKEN_LIMITER', simple: { limit: 60, period: 60 } },
+      { name: 'MCP_LIST_LIMITER', simple: { limit: 10, period: 60 } },
     ]);
   });
 
@@ -110,7 +111,7 @@ describe('デプロイ用の設定', () => {
     const ids = [undefined, ...environments].flatMap((env) =>
       read(env).ratelimits.map(({ namespace_id }) => namespace_id),
     );
-    expect(new Set(ids).size).toBe(9);
+    expect(new Set(ids).size).toBe(12);
   });
 
   // 名前のほかに何か付けたら (本物につなぐ remote、公開など)、ここで気づく
