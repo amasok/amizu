@@ -290,6 +290,7 @@ gh variable set DEPLOY_ENABLED --body false
 
 ```sh
 cd apps/worker
+npx wrangler login
 echo nobody@example.invalid | npx wrangler secret put ALLOWED_EMAILS --env production
 ```
 
