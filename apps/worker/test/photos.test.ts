@@ -108,18 +108,17 @@ describe('写真', () => {
     expect(await count('photos')).toBe(1);
   });
 
-  it('同じ写真を読み直すと、中身を送らない。見えなくなった後は 404', async () => {
+  it('写真はブラウザに残させない。見えなくなった後は 404', async () => {
     const { a, b } = people();
     const work = await a.create();
     await a.share(work);
     const { id } = await a.addPhoto(work);
     const first = await b.send('GET', path(work, id));
-    expect(first.headers.get('cache-control')).toBe('private, no-cache');
-    const again = { 'If-None-Match': first.headers.get('etag') ?? '' };
-    const unchanged = await b.send('GET', path(work, id), undefined, again);
-    expect([unchanged.status, await unchanged.text()]).toEqual([304, '']);
+    expect(first.status).toBe(200);
+    expect(first.headers.get('cache-control')).toBe('no-store');
+    expect(first.headers.get('etag')).toBeNull();
     await a.send('PUT', `/${work.id}/visibility`, { visibility: 'private' });
-    const hidden = await b.send('GET', path(work, id), undefined, again);
+    const hidden = await b.send('GET', path(work, id));
     expect(await outcome(hidden)).toEqual(NOT_FOUND);
     expect(hidden.headers.get('cache-control')).toBe('no-store');
   });

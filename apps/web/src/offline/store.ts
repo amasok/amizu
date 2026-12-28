@@ -138,6 +138,14 @@ const result = <T>(request: IDBRequest<T>) =>
     };
   });
 
+const dropDatabase = () => {
+  try {
+    indexedDB.deleteDatabase(DATABASE);
+  } catch {
+    // IndexedDB のない端末には、控えもない
+  }
+};
+
 interface Stores {
   items: IDBObjectStore;
   entries: IDBObjectStore;
@@ -336,12 +344,8 @@ export function createStore({
       mark.set(false);
     } catch {
       mark.set(true);
-      try {
-        // 開けないので、丸ごと消すことも頼む
-        indexedDB.deleteDatabase(DATABASE);
-      } catch {
-        // IndexedDB のない端末には、控えもない
-      }
+      // 開けないので、丸ごと消すことも頼む
+      dropDatabase();
     }
   }
 
@@ -406,6 +410,10 @@ export function createStore({
 
   return {
     clear,
+    /** だれの控えか分からないまま、消すことになった。次に開いたとき、読む前に消す */
+    clearNext: () => {
+      if (!mark.set(true)) dropDatabase();
+    },
 
     /** いまの代。ログインを確かめる前に読み、`enter` に渡す。使えない端末では null */
     async epoch(): Promise<string | null> {
@@ -446,11 +454,11 @@ export function createStore({
       }
     },
 
-    /** 圏外で開いたときの持ち主。30 日を過ぎていれば、消して null */
-    async owner(): Promise<{ session: Session; hold: Hold } | null> {
+    /** 圏外で開いたときの持ち主。30 日を過ぎていれば、消して null。開けず、いるか分からなければ undefined */
+    async owner(): Promise<{ session: Session; hold: Hold } | null | undefined> {
       try {
         const database = await open();
-        if (!database) return null;
+        if (!database) return undefined;
         const { epoch, owner } = await transact(database, 'readonly', async ({ items }) => ({
           epoch: await readEpoch(items),
           owner: await readOwner(items),
@@ -462,7 +470,7 @@ export function createStore({
         }
         return { session: owner.session, hold: { userId: owner.session.userId, epoch } };
       } catch {
-        return null;
+        return undefined;
       }
     },
 

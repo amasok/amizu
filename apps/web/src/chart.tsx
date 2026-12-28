@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import type { Point } from './chart-frame.ts';
 import type { Box, ChartLayout, ChartRound, Glyph } from './chart-layout.ts';
 import { bandPath, contour, glyphPath, stripPath } from './chart-paths.ts';
 
@@ -26,6 +27,40 @@ export const labelled = (
 
 const inside = ({ at }: Glyph, { x, y, width, height }: Box) =>
   at.x > x - 3 && at.x < x + width + 3 && at.y > y - 3 && at.y < y + height + 3;
+/** 線が範囲にかかりうるか。両端が外にあって、間だけが入る長い線もある */
+const crosses = (points: readonly Point[], { x, y, width, height }: Box) => {
+  const xs = points.map((point) => point.x);
+  const ys = points.map((point) => point.y);
+  return (
+    Math.max(...xs) > x - 1 &&
+    Math.min(...xs) < x + width + 1 &&
+    Math.max(...ys) > y - 1 &&
+    Math.min(...ys) < y + height + 1
+  );
+};
+
+/** 1 段の、糸の色の帯。1 目ごとに糸を替えると数が増えるので、糸ごとに 1 本にまとめる */
+const Strips = memo(function Strips(props: {
+  round: ChartRound;
+  colors: ReadonlyMap<string, string>;
+  view?: Box | undefined;
+}) {
+  const { round, colors, view } = props;
+  const paths = new Map<string, string>();
+  for (const { yarn, points } of round.strips) {
+    if (view && !crosses(points, view)) continue;
+    paths.set(yarn, (paths.get(yarn) ?? '') + stripPath(points));
+  }
+  if (paths.size === 0) return null;
+  return (
+    <>
+      <path className="chart-strip-edge" strokeWidth={0.2} d={[...paths.values()].join('')} />
+      {[...paths].map(([yarn, d]) => (
+        <path key={yarn} strokeWidth={0.13} stroke={colors.get(yarn)} d={d} />
+      ))}
+    </>
+  );
+});
 
 /** 1 段の記号。1 つずつ要素にすると重いので、線の種類ごとに 1 本にまとめる */
 const Marks = memo(function Marks(props: { round: ChartRound; view?: Box | undefined }) {
@@ -113,15 +148,7 @@ export function ChartDrawing(props: {
       {chains.length > 0 && <path className="chart-start" d={chains.map(glyphPath).join('')} />}
       {rounds.map((round) => (
         <g key={round.round} className={`chart-round-${String(round.round % 6)}`}>
-          {round.strips.map(({ yarn, points }, i) => {
-            const d = stripPath(points);
-            return (
-              <g key={i}>
-                <path className="chart-strip-edge" strokeWidth={0.2} d={d} />
-                <path strokeWidth={0.13} stroke={colors.get(yarn)} d={d} />
-              </g>
-            );
-          })}
+          <Strips round={round} colors={colors} view={view} />
           <Marks round={round} view={view} />
         </g>
       ))}

@@ -22,6 +22,27 @@ describe('送る形にする', () => {
     expect(() => form({ name: ' 　' })).toThrow('名前を入れて');
   });
 
+  it('貼り付けに混ざった見えない文字は、除いて送る', () => {
+    const pasted = (text: string) => `\uFEFF${text}\u200B`;
+    const yarn = { name: pasted('並太'), color: pasted('茶'), weight: pasted('') };
+    const invisible = { name: '\u200B', color: '', weight: '' };
+    const fields = form({
+      name: pasted('葛\u{E0100}のくま'),
+      memo: pasted('一\n二'),
+      hookSize: pasted('5/0 号'),
+      stitchMm: pasted('5'),
+      yarns: [yarn, invisible],
+    });
+    expect(fields).toMatchObject({
+      name: '葛のくま',
+      memo: '一\n二',
+      hookSize: '5/0 号',
+      gauge: { stitchMm: 5 },
+      yarns: [{ name: '並太', color: '茶', weight: '' }],
+    });
+    expect(() => form({ name: '\u200B' })).toThrow('名前を入れて');
+  });
+
   it('何も入れていない糸の欄は送らない', () => {
     const yarn = { name: '', color: '茶', weight: '' };
     expect(form({ yarns: [EMPTY_YARN, yarn, { ...EMPTY_YARN, name: ' ' }] }).yarns).toEqual([yarn]);

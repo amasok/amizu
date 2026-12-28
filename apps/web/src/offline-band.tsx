@@ -10,7 +10,7 @@ export function OfflineBand() {
   if (!isOffline && copyAt === null) return <NewVersion />;
   return (
     <p className="offline-band" role="status">
-      {isOffline ? '圏外です。' : 'サーバーが応えません。'}
+      {isOffline ? '圏外です。' : 'サーバーからまだ読めていません。'}
       {copyAt !== null && <CopyTime key={copyAt} at={copyAt} />}
     </p>
   );

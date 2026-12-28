@@ -18,13 +18,15 @@ export type Op =
   | { skip: number }
   | { repeat: number; ops: Op[] };
 
-// 制御文字、サロゲートの片割れ、行と段落の区切り、文字の向きを変える文字、見えないタグ文字は入れない。
+// 制御文字、サロゲートの片割れ、行と段落の区切り、文字の向きを変える文字、見えない文字は入れない。
 // packages/contract/src/text.ts と同じにする
-export const LINE = /^[^\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069\u{E0000}-\u{E007F}]*$/u;
+export const LINE =
+  /^[^\u{E0100}-\u{E01EF}\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u061C\u200B\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]*$/u;
 const VISIBLE = /[^\p{C}\p{Z}]/u;
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 /** ユーザー名・パスワードと、読み手によって行き先が変わる書き方 (`\` や英数字でないホスト名) を断る */
-const HTTPS = /^https:\/\/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.?(?::\d+)?(?:[/?#][^\s\\\p{C}]*)?$/u;
+const HTTPS =
+  /^https:\/\/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.?(?::\d+)?(?:[/?#][^\u{E0100}-\u{E01EF}\s\\\p{C}]*)?$/u;
 
 const line = (max: number) => z.string().trim().max(max).regex(LINE);
 const name = line(LIMITS.name).regex(VISIBLE);

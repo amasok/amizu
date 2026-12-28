@@ -3,6 +3,7 @@ import {
   type Size,
   type SourceKind,
   type Work,
+  withoutInvisible,
   type WorkFields,
   workFieldsSchema,
   type Yarn,
@@ -68,14 +69,15 @@ export const isSaved = (work: Work, fields: WorkFields) =>
 
 /** 送る形にする。間違いがあれば FormError を投げる */
 export function toFields(values: FormValues): WorkFields {
-  if (values.name.trim() === '') throw new FormError('名前を入れてください。');
+  const name = withoutInvisible(values.name);
+  if (name.trim() === '') throw new FormError('名前を入れてください。');
   const fields = workFieldsSchema.safeParse({
-    name: values.name,
-    memo: values.memo,
+    name,
+    memo: withoutInvisible(values.memo),
     sourceKind: values.sourceKind,
     size: readSize(values.size, ''),
     yarns: readYarns(values.yarns),
-    hookSize: values.hookSize,
+    hookSize: withoutInvisible(values.hookSize),
     gauge: {
       stitchMm: readNumber(values.stitchMm, '1 目の幅', LIMITS.gauge),
       roundMm: readNumber(values.roundMm, '1 段の高さ', LIMITS.gauge),
@@ -96,7 +98,14 @@ function readTarget(values: FormValues) {
 const isFilled = ({ name, color, weight }: Yarn) => `${name}${color}${weight}`.trim() !== '';
 /** 何か入れた糸の欄があるか */
 export const hasYarn = (yarns: Yarn[]) => yarns.some(isFilled);
-const readYarns = (yarns: Yarn[]) => yarns.filter(isFilled);
+const readYarns = (yarns: Yarn[]) =>
+  yarns
+    .map(({ name, color, weight }) => ({
+      name: withoutInvisible(name),
+      color: withoutInvisible(color),
+      weight: withoutInvisible(weight),
+    }))
+    .filter(isFilled);
 
 const readSize = (size: FormValues['size'], prefix: string): Size => ({
   heightMm: readNumber(size.heightMm, `${prefix}高さ`, LIMITS.size),
@@ -106,7 +115,7 @@ const readSize = (size: FormValues['size'], prefix: string): Size => ({
 
 /** 全角の数字も受け付ける */
 function readNumber(text: string, label: string, { min, max }: { min: number; max: number }) {
-  const normalized = text.normalize('NFKC').trim();
+  const normalized = withoutInvisible(text).normalize('NFKC').trim();
   if (normalized === '') return null;
   const value = /^[0-9]+(?:\.[0-9]+)?$/.test(normalized) ? Number(normalized) : NaN;
   if (value >= min && value <= max) return value;

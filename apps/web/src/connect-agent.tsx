@@ -1,4 +1,4 @@
-import { type CreatedToken, type Scope, TOKEN } from '@amizu/contract';
+import { type CreatedToken, type Scope, TOKEN, withoutInvisible } from '@amizu/contract';
 import { type SubmitEvent, useState } from 'react';
 import { ApiError, createToken, messageOf } from './api.ts';
 import { Icon } from './icons.tsx';
@@ -33,7 +33,7 @@ function NewToken({ onCreated }: { onCreated: (token: CreatedToken) => void }) {
   const isOffline = useOffline();
 
   const create = async () => {
-    const fields = { name, scope };
+    const fields = { name: withoutInvisible(name), scope };
     try {
       return await createToken(fields);
     } catch (error) {
@@ -45,7 +45,7 @@ function NewToken({ onCreated }: { onCreated: (token: CreatedToken) => void }) {
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
     if (busy) return;
-    if (name.trim() === '') {
+    if (withoutInvisible(name).trim() === '') {
       setMessage('名前を入れてください。');
       return;
     }
