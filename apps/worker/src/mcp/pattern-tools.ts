@@ -1,5 +1,7 @@
 import { photoIdSchema, saveVersionSchema, type Status, VERSION_LIMITS } from '@amizu/contract';
 import {
+  drawPattern,
+  encodePng,
   generateRounds,
   parsePattern,
   type Pattern,
@@ -9,11 +11,12 @@ import {
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { patternStore } from '../patterns/store.ts';
+import { signPictureUrl } from '../photos/signed-url.ts';
 import { applyChanges, type Change, changeSchema, MAX_CHANGES } from './changes.ts';
 import { EXAMPLE, PATTERN_GUIDE } from './guide.ts';
 import { failed, json, NOT_FOUND, problem, STRICT } from './results.ts';
-import { changedParts, movedPlacements, summarize } from './summary.ts';
-import { defineTool, type Tool } from './tool.ts';
+import { canDraw, changedParts, movedPlacements, summarize } from './summary.ts';
+import { defineTool, type Tool, type ToolContext } from './tool.ts';
 
 /**
  * エージェントが書ける編み図の大きさ (バイト)。保存できる上限より小さくする。
@@ -84,19 +87,21 @@ export const PATTERN_READERS: Tool[] = [
     {
       title: '編み図',
       description: `編み図 (pattern) と、計算した個数・目数・寸法 (calculated)、版の番号と変更理由、いまの版の番号 (latest)、作品の状態を返す。
+picture は、その版の 3D を 6 つの向きから描いた絵 (PNG) の URL で、15 分だけ開ける。
 calculated.parts の stitches は、1 段目から順の目数。size は 1 個分の mm で、作品全体の size は付属品を除く。
 大きい編み図では pattern の段を省くので、部品ごとに part を指定して読む。直すときは、latest を edit_pattern の base にする。`,
       inputSchema: GET_INPUT,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ workId, version, part }, { patterns }) => {
-      const found = await patterns.find(workId, version);
+    async ({ workId, version, part }, context) => {
+      const found = await context.patterns.find(workId, version);
       if (!found.ok) return NOT_FOUND;
       const { status, latest, saved } = found.value;
       if (latest === 0) return NO_PATTERN;
       if (!saved) return problem(`版は 1〜${String(latest)} です。`);
       const pattern = readSaved(saved.pattern);
-      const head = { status, latest, version: saved.version };
+      const picture = await pictureOf(context, workId, saved.version.number, pattern);
+      const head = { status, latest, version: saved.version, ...picture };
       if (part === undefined) {
         const large = saved.pattern.length > FULL_LENGTH;
         return json({
@@ -158,6 +163,8 @@ export const PATTERN_WRITERS: Tool[] = [
 先に dryRun: true で試し、目数と寸法を確かめてから、同じ内容を dryRun: false で送る。
 - 初めての版は base: 0 で、changes を [{ "action": "set_pattern", "pattern": {...} }] にする
 - 直すときは変える所だけを書く。例: [{ "action": "replace_rounds", "part": "head", "from": 7, "to": 8, "rounds": [{ "yarn": "A", "ops": [{ "st": "sc", "n": 36 }] }] }, { "action": "update_part", "part": "ear", "set": { "stuffing": "light" } }]
+- 前の版のほうがよければ、changes の先頭を { "action": "restore_version", "version": 2 } にすると、その内容に戻してから直せる
+- 保存すると、3D の絵の URL (picture) を返す。開いて写真と比べる
 - 段の番号は、上の変更を当てた後の番号。1 つの部品の何か所も直すときは、後ろの段から書くとずれない
 - 1 回の本文は 32 KB まで。大きい編み図は、部品を add_part で何回かに分けて足す。編み図の全体も ${String(EDIT_BYTES / 1024)} KB まで
 - エラーの issues には、部品 (part)・段 (round)・期待 (expected)・実際 (actual) が入る。段の番号は、変更を当てた後の番号
@@ -166,7 +173,7 @@ ${PATTERN_GUIDE}`,
       inputSchema: EDIT_INPUT,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
-    (input, { patterns }) => editPattern(patterns, input),
+    (input, context) => editPattern(context, input),
   ),
 
   defineTool(
@@ -197,16 +204,33 @@ ${PATTERN_GUIDE}`,
   ),
 ];
 
+/** 保存した版の 3D の絵の URL。描けないときは null と、そのわけ */
+async function pictureOf(
+  { signing, now }: ToolContext,
+  workId: string,
+  version: number,
+  pattern: Pattern,
+): Promise<{ picture: string | null; pictureNote?: string }> {
+  if (!canDraw(pattern)) return { picture: null, pictureNote: TOO_LARGE_TO_DRAW };
+  const picture = await signPictureUrl(signing, workId, version, now());
+  return picture === null ? { picture, pictureNote: NO_PICTURE } : { picture };
+}
+
 async function editPattern(
-  patterns: Patterns,
+  context: ToolContext,
   { workId, base, reason, dryRun, changes }: z.output<typeof EDIT_INPUT>,
 ): Promise<CallToolResult> {
+  const { patterns } = context;
   const found = await patterns.find(workId);
   if (!found.ok) return NOT_FOUND;
   const { latest, saved } = found.value;
   if (latest !== base) return conflict(latest);
 
-  const draft = draftOf(saved && readSaved(saved.pattern), changes);
+  const draft = draftOf(
+    saved && readSaved(saved.pattern),
+    changes,
+    await restoredFor(patterns, workId, changes),
+  );
   if (!draft.ok) return failed(draft.problem);
   const { pattern, calculated, warnings } = draft;
   if (saved && saved.pattern === JSON.stringify(pattern)) {
@@ -217,13 +241,34 @@ async function editPattern(
   const result = await patterns.save(workId, { base, reason, pattern });
   if (result.ok) {
     const status: Status = 'reviewing';
-    return json({ saved: true, status, version: result.value, calculated, warnings });
+    const { value: version } = result;
+    const picture = await pictureOf(context, workId, version.number, pattern);
+    return json({
+      saved: true,
+      status,
+      version,
+      ...picture,
+      ...(picture.picture !== null && { next: COMPARE }),
+      calculated,
+      warnings,
+    });
   }
   if (result.reason === 'conflict') {
     const now = await patterns.find(workId);
     return now.ok ? conflict(now.value.latest) : NOT_FOUND;
   }
   return problem(REFUSALS[result.reason] ?? '保存できませんでした。');
+}
+
+/** `restore_version` で戻す版。書いていないか、その版がなければ null */
+async function restoredFor(
+  patterns: Patterns,
+  workId: string,
+  [first]: readonly Change[],
+): Promise<Pattern | null> {
+  if (first?.action !== 'restore_version') return null;
+  const found = await patterns.find(workId, first.version);
+  return found.ok && found.value.saved ? readSaved(found.value.saved.pattern) : null;
 }
 
 type Draft =
@@ -236,8 +281,12 @@ type Draft =
   | { ok: false; problem: Parameters<typeof failed>[0] };
 
 /** 変更を当てて確かめ、目数と寸法を計算する。何も保存しない */
-function draftOf(before: Pattern | null, changes: readonly Change[]): Draft {
-  const applied = applyChanges(before, changes);
+function draftOf(
+  before: Pattern | null,
+  changes: readonly Change[],
+  restored: Pattern | null = null,
+): Draft {
+  const applied = applyChanges(before, changes, restored);
   if (!applied.ok) {
     const message = `changes[${String(applied.change)}]: ${applied.message}`;
     return { ok: false, problem: { error: 'invalid_change', message } };
@@ -256,8 +305,11 @@ function draftOf(before: Pattern | null, changes: readonly Change[]): Draft {
   };
 }
 
+/** 絵を描く計算は同じ所を何度も回るので、V8 が速い形に直すまで、くり返しておく */
+const WARM_DRAWINGS = 10;
+
 /**
- * 小さい見本を 1 回計算して、V8 にコードを読み込ませておく。起動した直後の要求は、コードの読み込みだけで
+ * 小さい見本を計算して、V8 にコードを読み込ませておく。起動した直後の要求は、コードの読み込みだけで
  * 数 ms かかる。起動の時間は、要求の CPU 時間 (1 回 10 ms) とは別に数えられる (1 秒まで)
  */
 export function warmUp(): void {
@@ -266,9 +318,19 @@ export function warmUp(): void {
     { action: 'set_pattern', pattern: EXAMPLE },
     { action: 'set_gauge', gauge },
   ]);
-  draftOf(null, changes);
+  const draft = draftOf(null, changes);
+  for (let i = 0; draft.ok && i < WARM_DRAWINGS; i += 1) {
+    const picture = drawPattern(draft.pattern);
+    if (picture) encodePng(picture);
+  }
   generateRounds({ shape: 'ellipsoid', diameter: 80, height: 100, gauge, yarn: 'A' });
 }
+
+const COMPARE =
+  'picture を開き、写真と同じ向きどうしで、書き出した項目を 1 つずつ比べる。違えば直して次の版を書く (3 回まで)。開けなければ、寸法だけで確かめたと利用者に伝える';
+const TOO_LARGE_TO_DRAW =
+  '段・部品・付属品が多いので、3D の絵は描けません。寸法だけで確かめたと、利用者に伝えてください';
+const NO_PICTURE = '3D の絵の URL を作れません。寸法だけで確かめたと、利用者に伝えてください';
 
 const NO_PATTERN = problem(
   'この作品には、まだ編み図がありません。初めての版は、write のトークンの edit_pattern に base: 0 と set_pattern を渡して書きます。',

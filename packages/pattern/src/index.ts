@@ -6,7 +6,7 @@ export type { IssueCode, PatternIssue } from './issues.ts';
 export * from './limits.ts';
 export * from './materials.ts';
 export * from './parse.ts';
-export { describePlacements } from './placements.ts';
+export { countPieces, countPlaced, describePlacements } from './placements.ts';
 export {
   type Accessory,
   idSchema,
@@ -23,3 +23,4 @@ export {
   type StitchOp,
 } from './schema.ts';
 export * from './shape3d/index.ts';
+export * from './picture/index.ts';

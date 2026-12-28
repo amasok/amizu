@@ -155,6 +155,7 @@ describe('SDK を通さない答えは、SDK の答えと同じ', () => {
       use('generate_rounds', { shape: 'sphere', diameter: 60, gauge }),
       use('generate_rounds', { shape: 'cone', diameter: 60, gauge }),
       use('edit_pattern', { ...edit, changes: [larger] }),
+      use('edit_pattern', { ...edit, changes: [{ action: 'restore_version', version: 9 }] }),
       use('edit_pattern', { ...edit, changes: [{ action: 'remove_part', id: 'x' }] }),
       use('edit_pattern', { ...edit, base: 0, changes: [larger] }),
       use('set_status', { workId: work.id, status: 'reviewing' }),

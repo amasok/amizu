@@ -60,6 +60,23 @@ export async function latestOf(
   return latest ?? null;
 }
 
+/**
+ * 署名付き URL の絵のもとになる版。だれかは確かめず、作品と版が残っているかだけを見る。
+ * 返すのは、保存した JSON の文字列のまま
+ */
+export async function patternText(
+  d1: D1Database,
+  workId: string,
+  number: number,
+): Promise<string | null> {
+  const [row] = await drizzle(d1)
+    .select({ pattern: versions.pattern })
+    .from(versions)
+    .innerJoin(works, eq(works.id, versions.workId))
+    .where(at(workId, number));
+  return row?.pattern ?? null;
+}
+
 /** 作品と一緒に版を消すときに書く行 (版ごとに 1 行と、合計) */
 export async function rowsToRemove(db: DrizzleD1Database, workId: string): Promise<number> {
   const [saved] = await db
