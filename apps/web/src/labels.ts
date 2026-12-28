@@ -1,4 +1,4 @@
-import type { SourceKind, Status, Visibility } from '@amizu/contract';
+import type { PhotoView, SourceKind, Status, Visibility } from '@amizu/contract';
 
 export const SOURCE_KINDS: Record<SourceKind, string> = {
   crochet: '編み物作品',
@@ -14,8 +14,14 @@ export const STATUSES: Record<Status, string> = {
 
 export const VISIBILITIES: Record<Visibility, string> = {
   private: '自分だけ',
-  shared: '全員',
+  shared: '全員（見て直せます）',
 };
 
-export const dateOf = (time: number) =>
-  new Intl.DateTimeFormat('ja-JP', { year: 'numeric', month: 'long', day: 'numeric' }).format(time);
+export const PHOTO_VIEWS: Record<PhotoView, string> = {
+  front: '正面',
+  side: '側面',
+  back: '背面',
+  top: '上面',
+  bottom: '底面',
+  other: 'その他',
+};

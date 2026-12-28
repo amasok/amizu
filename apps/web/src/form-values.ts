@@ -89,8 +89,10 @@ function readTarget(values: FormValues) {
   return empty ? null : { size, yarns };
 }
 
-const readYarns = (yarns: Yarn[]) =>
-  yarns.filter(({ name, color, weight }) => `${name}${color}${weight}`.trim() !== '');
+const isFilled = ({ name, color, weight }: Yarn) => `${name}${color}${weight}`.trim() !== '';
+/** 何か入れた糸の欄があるか */
+export const hasYarn = (yarns: Yarn[]) => yarns.some(isFilled);
+const readYarns = (yarns: Yarn[]) => yarns.filter(isFilled);
 
 const readSize = (size: FormValues['size'], prefix: string): Size => ({
   heightMm: readNumber(size.heightMm, `${prefix}高さ`, LIMITS.size),

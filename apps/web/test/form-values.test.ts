@@ -58,6 +58,7 @@ it('開いてそのまま保存しても、何も変わらない', () => {
     mine: true,
     version: 1,
     updatedAt: 0,
+    photos: [],
   };
   expect(toFields(toForm(work))).toEqual(fields);
 });

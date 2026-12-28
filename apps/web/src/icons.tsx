@@ -1,0 +1,28 @@
+const PATHS = {
+  back: 'M15 5l-7 7 7 7',
+  camera: 'M4 8h4l2-3h4l2 3h4v11H4zM12 16.5a3 3 0 100-6 3 3 0 000 6z',
+  close: 'M6 6l12 12M18 6L6 18',
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  down: 'M6 9l6 6 6-6',
+  edit: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M8 14v6',
+  menu: 'M5 12h.01M12 12h.01M19 12h.01',
+  next: 'M9 6l6 6-6 6',
+  people:
+    'M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM3 20c0-4 2.5-6 6-6s6 2 6 6M16 5a3 3 0 010 6M17.5 14.5c2.2.8 3.5 2.7 3.5 5.5',
+  plus: 'M12 5v14M5 12h14',
+  warning: 'M12 4l9 16H3zM12 10v4M12 17h.01',
+} as const;
+
+/** 飾りの絵。意味は、隣の文字か、押すものの aria-label で伝える */
+export const Icon = ({ name, size = 22 }: { name: keyof typeof PATHS; size?: number }) => (
+  <svg
+    className="icon"
+    aria-hidden="true"
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    strokeWidth={name === 'menu' ? 3 : 2}
+  >
+    <path d={PATHS[name]} />
+  </svg>
+);
