@@ -108,7 +108,7 @@ function Materials({ work, pattern }: { work: Work; pattern: Pattern }) {
         </small>
       )}
       <h2>道具など</h2>
-      <p>{tools.join('、')}</p>
+      <p className="tools">{tools.join('、')}</p>
       {hasLooseParts(accessories) && (
         <div className="caution">
           <Icon name="warning" />
@@ -159,8 +159,8 @@ function AccessoryRow(props: { accessory: Accessory; count: number; places: stri
         {props.count.toLocaleString('ja-JP')} {kind === 'embroidery' ? 'か所' : '個'}
       </td>
       <td>
-        {props.places.map((place) => (
-          <div key={place}>{place}</div>
+        {props.places.map((place, i) => (
+          <div key={i}>{place}</div>
         ))}
       </td>
     </tr>

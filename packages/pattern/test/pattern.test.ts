@@ -356,10 +356,12 @@ describe('表に出す形', () => {
         { st: 'sc', n: 2 },
         { repeat: 2, ops: [{ st: 'inc' }] },
       ],
+      [{ same: [{ st: 'sc', n: 3 }] }],
+      [{ same: [{ st: 'dc', n: 5 }] }],
     ];
     const unchecked = { ...bear, ...single({ rounds }) } as unknown as Pattern;
     const marks = describePart(unchecked, 'p')?.map(({ mark }) => mark);
-    expect(marks).toEqual(['ch', 'dec', 'dc', 'inc']);
+    expect(marks).toEqual(['ch', 'dec', 'dc', 'inc', 'inc', 'dc']);
   });
 
   it('輪にした鎖には、いくつでも編み入れられる', () => {

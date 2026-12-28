@@ -44,6 +44,8 @@ export function WorkDetail(props: { id: string; tab: Tab; number?: number | unde
   const work = result.value;
   const latest = work.latestVersion;
   const shown = props.number ?? latest?.number;
+  /** 前の版を見ている間は、見ていない最新の版を確定させない */
+  const canConfirm = work.status === 'reviewing' && shown === latest?.number;
   const close = () => {
     setOpen(null);
   };
@@ -57,9 +59,7 @@ export function WorkDetail(props: { id: string; tab: Tab; number?: number | unde
       <Photos work={work} />
       <div className="status">
         {(!latest || !isWide) && <StatusBadge status={work.status} />}
-        {latest && work.status === 'reviewing' && (
-          <span>編み図を確かめて、よければ確定できます</span>
-        )}
+        {canConfirm && <span>編み図を確かめて、よければ確定できます</span>}
       </div>
       {work.status === 'waiting' && <AskAgent name={work.name} />}
       {latest && (
@@ -69,7 +69,7 @@ export function WorkDetail(props: { id: string; tab: Tab; number?: number | unde
               編み図を見る
             </Link>
           )}
-          {work.status === 'reviewing' && (
+          {canConfirm && (
             <button
               type="button"
               className="button"

@@ -106,7 +106,7 @@ function Rounds(props: { pattern: Pattern; workId: string; number: number }) {
           <Icon name="clock" size={18} />版 {props.number}
         </Link>
       </div>
-      <PartTable pattern={pattern} part={part} />
+      <PartTable key={part.id} pattern={pattern} part={part} />
     </>
   );
 }
@@ -150,8 +150,9 @@ function PartTable({ pattern, part }: { pattern: Pattern; part: Part }) {
         <div className="places">
           <strong>付ける所</strong>
           <ul>
-            {places.map((place) => (
-              <li key={place}>{place}</li>
+            {places.map((place, i) => (
+              // 部品の名前は重なってよいので、同じ文が並びうる
+              <li key={i}>{place}</li>
             ))}
           </ul>
         </div>

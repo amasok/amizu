@@ -13,6 +13,9 @@ import { patternStorage, patternVersions as versions, works } from '../db/schema
 import { done, type Refusal, refuse, type Result } from '../works/result.ts';
 import { visibleTo } from '../works/visible.ts';
 
+/** D1 (SQLite) が場所を取る単位。小さい版でも、おおよそこの単位で場所を使う */
+const PAGE = 4096;
+
 /** D1 に書く行の数。apps/worker/test/daily-limit.test.ts で測る */
 const ROWS = {
   /** 版・合計・作品の状態 */
@@ -155,7 +158,8 @@ export function patternStore(
       if (!checked.ok) return { ...checked, reason: 'invalid_pattern' };
 
       const pattern = JSON.stringify(checked.pattern);
-      const bytes = new TextEncoder().encode(reason + pattern).byteLength;
+      const size = new TextEncoder().encode(reason + pattern).byteLength;
+      const bytes = Math.ceil(size / PAGE) * PAGE;
       const [storage] = await db.select({ bytes: patternStorage.bytes }).from(patternStorage);
       if (!storage || !(storage.bytes + bytes <= limit)) return refuse('pattern_storage_full');
       if (!(await takeRows(COUNTING + ROWS.save))) return refuse('daily_limit');

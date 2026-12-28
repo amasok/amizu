@@ -130,3 +130,16 @@ test('この画面で読めない編み図は、壊れずに知らせる', async
   await link(page, '編み図を見る').click();
   await expect(page.getByRole('alert')).toContainText('この編み図を表示できませんでした');
 });
+
+test('広い画面で前の版を見ている間は、確定のボタンを出さない', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await signIn(page, 'patterns-4@example.com');
+  await page.getByRole('link', { name: '見本のくま' }).click();
+  await expect(button(page, 'これで確定')).toBeVisible();
+  await link(page, '版の履歴').click();
+  await link(page, '版 1 を見る').click();
+  await expect(page.getByRole('main')).toContainText('前の版を見ています');
+  await expect(button(page, 'これで確定')).toBeHidden();
+  await link(page, 'いまの版（版 2）を見る').click();
+  await expect(button(page, 'これで確定')).toBeVisible();
+});

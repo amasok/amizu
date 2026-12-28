@@ -27,11 +27,12 @@ const list = async (person: Person, work: Work) =>
   versionListSchema.parse(await (await person.send('GET', `/${work.id}/versions`)).json()).versions;
 const confirm = (person: Person, work: Work, number: unknown) =>
   person.send('PUT', `/${work.id}/confirmation`, { number });
-/** 数えている編み図の合計と、実際の合計 */
+/** 数えている編み図の合計と、実際の合計。1 版ごとに 4 KB の倍数に切り上げる */
 const storage = async () => [
   await env.DB.prepare('SELECT bytes FROM pattern_storage').first<number>('bytes'),
   await env.DB.prepare(
-    `SELECT coalesce(sum(length(CAST(reason AS BLOB)) + length(CAST(pattern AS BLOB))), 0) AS n
+    `SELECT coalesce(
+       sum((length(CAST(reason AS BLOB)) + length(CAST(pattern AS BLOB)) + 4095) / 4096 * 4096), 0) AS n
      FROM pattern_versions`,
   ).first<number>('n'),
 ];

@@ -189,6 +189,7 @@ footer {
 .bar small {
   font-size: 0.8125rem;
   line-height: 1.125rem;
+  overflow-wrap: anywhere;
 }
 
 .icon-button {
@@ -1444,12 +1445,16 @@ ol {
   gap: 0.875rem;
 }
 
+.tools {
+  overflow-wrap: anywhere;
+}
+
 .materials thead th:first-child {
-  width: 55%;
+  width: 52%;
 }
 
 .materials thead th:nth-child(2) {
-  width: 19%;
+  width: 22%;
 }
 
 .item {
@@ -1527,6 +1532,11 @@ ol {
 
 #root:has(> .panes) .badge.reviewing {
   color: var(--text);
+}
+
+/* 版の履歴への入り口は、ヘッダにある */
+.panes .part-title .version-link {
+  display: none;
 }
 
 /* 青いヘッダの上でも、確定の印が見えるようにする */

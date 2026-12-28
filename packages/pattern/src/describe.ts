@@ -79,10 +79,15 @@ const describeOps = (ops: readonly Op[], roundYarn: string, nameOf: NameOf): str
 const isShort = (op: Op): op is Extract<Op, { st: 'inc' } | { st: 'dec' }> =>
   'st' in op && (op.st === 'inc' || op.st === 'dec');
 
+const countOf = (same: readonly { n: number }[]) => same.reduce((sum, { n }) => sum + n, 0);
+
 const marksOf = (ops: readonly Op[]): Mark[] =>
   ops.flatMap((op) => {
     if ('repeat' in op) return marksOf(op.ops);
-    if ('same' in op) return op.same.map(({ st }) => st);
+    if ('same' in op) {
+      const isIncrease = op.same.every(({ st }) => st === 'sc') && countOf(op.same) > 1;
+      return isIncrease ? ['inc'] : op.same.map(({ st }) => st);
+    }
     if ('skip' in op) return [];
     return 'together' in op && op.st === 'sc' ? 'dec' : op.st;
   });
