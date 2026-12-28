@@ -77,6 +77,14 @@ test('表 → 記号図 → 段を選ぶ → 印刷する内容を選ぶ → 印
   await page.mouse.up();
   expect(await chart.getAttribute('viewBox')).not.toBe(zoomed);
   await expect(status).toContainText('15 段目');
+  // 枠の外で離した後は、マウスを動かしても図は動かない
+  await page.mouse.move(box.x + 2, box.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 2, box.y + 100);
+  await page.mouse.up();
+  const rested = await chart.getAttribute('viewBox');
+  await page.mouse.move(box.x + 80, box.y + 160, { steps: 3 });
+  expect(await chart.getAttribute('viewBox')).toBe(rested);
 
   // 部品を替えると、1 段目からになる。糸を替える段が分かる
   await button(page, '胴').click();
@@ -129,42 +137,92 @@ test('PDF の枚数は、画面に出した枚数と同じ', async ({ page }) =>
   }
 });
 
-test('写真は、読み終わってから印刷する。読めない写真があっても止まらない', async ({ page }) => {
+test('縞の長い編み地でも、図も糸の説明も紙からはみ出さない', async ({ page }) => {
+  await signIn(page, 'charts-7@example.com');
+  const name = 'W'.repeat(60);
+  await page.route('**/versions/2', async (route) => {
+    const response = await route.fetch();
+    const version = (await response.json()) as { pattern: object };
+    const yarns = ['A', 'B', 'C'].map((id) => ({
+      id,
+      name: `${id}${name.slice(1)}`,
+      color: '#8a5a3c',
+    }));
+    const stripes = (n: number, count: number) => ({
+      name,
+      start: { type: 'chain', count: n },
+      mode: 'flat',
+      stuffing: 'none',
+      rounds: Array.from({ length: count }, (_, i) => ({
+        yarn: 'ABC'.charAt(i % 3),
+        ops: [{ st: 'sc', n }],
+      })),
+    });
+    const parts = [
+      { id: 'a', ...stripes(20, 80) },
+      { id: 'b', ...stripes(50, 120) },
+      { id: 'c', ...stripes(8, 200) },
+    ];
+    await route.fulfill({
+      json: { ...version, pattern: { ...version.pattern, yarns, parts, accessories: [] } },
+    });
+  });
+  await openPattern(page, '見本のくま');
+  await link(page, '印刷').click();
+  await expect(page.getByRole('status')).toHaveText(/A4 で \d+ 枚/);
+  const papers = await page.locator('.paper').count();
+  const bottoms = await page
+    .locator('.piece')
+    .evaluateAll((pieces) =>
+      (pieces as HTMLElement[]).map((piece) => piece.offsetTop + piece.offsetHeight),
+    );
+  // 紙の 1,020 px は、print-pages.ts の PAPER.height
+  expect(Math.max(...bottoms)).toBeLessThanOrEqual(1_020);
+  const pdf = (await page.pdf({ preferCSSPageSize: true })).toString('latin1');
+  expect(pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(papers);
+});
+
+test('写真は、読み終わってから印刷する。読めない写真は、次の写真に替える', async ({ page }) => {
   await watchPrint(page);
   await signIn(page, 'charts-3@example.com');
   await page.getByRole('link', { name: '見本のくま' }).click();
   await link(page, '写真を足す').click();
-  await page
-    .locator('input[type=file]')
-    .first()
-    .setInputFiles([await picture(page, 'a.jpg'), await picture(page, 'b.jpg', { color: '#334' })]);
+  const files = [];
+  for (const name of ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg']) files.push(await picture(page, name));
+  await page.locator('input[type=file]').first().setInputFiles(files);
   await page.getByRole('button', { name: '保存' }).click();
   await expect(page.getByRole('heading', { level: 1, name: '見本のくま' })).toBeVisible();
+  const id = /works\/([^/]+)/.exec(page.url())?.[1] ?? '';
+  const response = await page.request.get(`/api/works/${id}`);
+  const { photos } = (await response.json()) as { photos: { id: string; view: string }[] };
+  // 紙に入れる順。正面が先
+  const order = photos.toSorted((a, b) => Number(b.view === 'front') - Number(a.view === 'front'));
+  const [first = '', , third = '', fourth = ''] = order.map((photo) => photo.id);
   await link(page, '編み図').click();
 
-  // 1 枚は遅れて届き、もう 1 枚は読めない
-  const ids: string[] = [];
+  // 1 枚目は読めず、代わりに入る 3 枚目は遅れて届く。4 枚目は使わない
   let release = () => {};
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
+  const asked = page.waitForRequest(`**/photos/${third}`);
   await page.route('**/photos/*', async (route) => {
-    const id = route.request().url();
-    if (!ids.includes(id)) ids.push(id);
-    if (ids[0] === id) {
-      await held;
-      await route.continue();
-    } else {
+    const url = route.request().url();
+    if (url.endsWith(first) || url.endsWith(fourth)) {
       await route.fulfill({ status: 500, json: { error: 'internal_error' } });
+      return;
     }
+    if (url.endsWith(third)) await held;
+    await route.continue();
   });
   await link(page, '印刷').click();
   await expect(page.getByRole('checkbox', { name: '写真' })).toBeChecked();
   await button(page, '印刷する').click();
+  await asked;
   await expect(button(page, '写真を読み込んでいます…')).toBeDisabled();
   await expect(printed(page)).not.toHaveAttribute('data-printed');
   release();
-  await expect(printed(page)).toHaveAttribute('data-printed', /,1,1$/);
+  await expect(printed(page)).toHaveAttribute('data-printed', /,2,2$/);
   await expect(page.getByRole('alert')).toContainText('読めない写真があった');
   await page.getByRole('checkbox', { name: '写真' }).uncheck();
   await expect(page.locator('.paper img')).toHaveCount(0);

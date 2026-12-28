@@ -25,6 +25,7 @@ import {
   type Page,
   paginate,
   PRINT_STITCHES,
+  RUNNING,
 } from './print-pages.ts';
 import { StitchMark } from './stitch-mark.tsx';
 import { useLoaded } from './use-loaded.ts';
@@ -79,6 +80,9 @@ interface Content {
 }
 
 const isWide = ({ body }: Content) => body.type === 'chart' && body.tile.wide;
+
+/** 図の見出しに入れる、糸の説明の長さ */
+const SHORT_NOTE = 40;
 
 /** 編み図から、紙に置くものを全部作る。どれを入れるかは、後で選ぶ */
 function contentsOf(pattern: Pattern): Content[] {
@@ -150,23 +154,38 @@ function contentsOf(pattern: Pattern): Content[] {
     left -= stitches;
     const tiles = chartTiles(expanded);
     drawn.push(...tiles);
-    return tiles.map((tile, i) => {
+    const whole = { from: 1, to: part.rounds.length };
+    const main = tiles[0]?.layout.main ?? '';
+    const notes = yarns.length > 1 ? yarnNotes(pattern, part, main, whole) : [];
+    // 縞では何十もの段が並ぶ。見出しが図を押し出さないように、行で分けられる別のかたまりにする
+    const isLong = notes.join('、').length > SHORT_NOTE;
+    const note = [base.note, ...(isLong ? ['帯は糸を替える所'] : notes)].join('、');
+    const pictures = tiles.map((tile, i): Content => {
       const { range, sheet, layout } = tile;
       const about = [
         tiles.length > 1 && `${String(range.from)}〜${String(range.to)} 段目。`,
         sheet &&
           `大きいので分けています。上から ${String(sheet.row)}／${String(sheet.rows)}、左から ${String(sheet.column)}／${String(sheet.columns)}。`,
+        sheet && layout.frame.round && `いちばん内側が ${String(range.from)} 段目。`,
       ].filter(Boolean);
       return {
         ...base,
-        note: [base.note, ...(yarns.length > 1 ? yarnNotes(pattern, part, layout.main) : [])].join(
-          '、',
-        ),
+        note,
         key: `chart ${part.id} ${String(i)}`,
         ...(about.length > 0 && { about: about.join('') }),
         body: { type: 'chart', tile, colors },
       };
     });
+    if (!isLong) return pictures;
+    return [
+      ...pictures,
+      {
+        key: `chart ${part.id} yarns`,
+        section: 'charts',
+        title: `${part.name}の糸`,
+        body: { type: 'list', rows: notes },
+      },
+    ];
   });
   const guides = [...new Set(drawn.map(({ layout }) => guideOf(layout)))];
 
@@ -222,7 +241,10 @@ function materialsOf(pattern: Pattern): { name: string; amount: string }[] {
   const { yarns, accessories } = summarizeMaterials(pattern);
   const text = (count = 0) => count.toLocaleString('ja-JP');
   return [
-    ...pattern.yarns.map(({ name }, i) => ({ name, amount: `${text(yarns[i]?.stitches)} 目` })),
+    ...pattern.yarns.flatMap(({ name }, i) => {
+      const { stitches = 0 } = yarns[i] ?? {};
+      return stitches > 0 ? [{ name, amount: `${text(stitches)} 目` }] : [];
+    }),
     ...pattern.accessories.map(({ kind, name, sizeMm, note }, i) => ({
       name: `${name}${sizeMm === null ? '' : ` ${String(sizeMm)} mm`}${note && `（${note}）`}`,
       amount: `${text(accessories[i]?.count)} ${kind === 'embroidery' ? 'か所' : '個'}`,
@@ -242,8 +264,6 @@ interface Heights {
   first: number;
   blocks: Map<string, { head: number; rows: number[] }>;
 }
-/** 2 枚目からの題の高さ。styles.css の `.paper-head.running` と合わせる */
-const RUNNING = 56;
 
 function measure(root: HTMLElement): Heights {
   const heightOf = (element: Element) => element.getBoundingClientRect().height;
@@ -345,13 +365,21 @@ function PrintSet(props: { work: Work; version: Version; pattern: Pattern; back:
 
   const print = async () => {
     setBusy(true);
-    const images = [...(papers.current?.querySelectorAll('img') ?? [])];
-    const ready = await Promise.all(images.map(isReady));
-    if (!isMounted()) return;
-    // 読めない写真を外し、割り付けを直してから印刷する
+    const lost = new Set(failed);
+    // 読めない写真を外すと、次の写真が代わりに入る。出ている写真が全部読めるまでくり返す
+    for (let settled = false; !settled;) {
+      const images = [...(papers.current?.querySelectorAll('img') ?? [])];
+      const ready = await Promise.all(images.map(isReady));
+      if (!isMounted()) return;
+      images.forEach((image, i) => {
+        if (!ready[i]) lost.add(image.dataset['photo'] ?? '');
+      });
+      settled = ready.every(Boolean);
+      flushSync(() => {
+        setFailed(new Set(lost));
+      });
+    }
     flushSync(() => {
-      const lost = images.flatMap((image, i) => (ready[i] ? [] : (image.dataset['photo'] ?? [])));
-      if (lost.length > 0) setFailed(new Set([...failed, ...lost]));
       setBusy(false);
     });
     window.print();
@@ -424,6 +452,7 @@ function PrintSet(props: { work: Work; version: Version; pattern: Pattern; back:
                 <input
                   type="checkbox"
                   aria-label={name}
+                  disabled={busy}
                   checked={!off.has(id)}
                   onChange={(event) => {
                     const next = new Set(off);

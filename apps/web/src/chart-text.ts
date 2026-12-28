@@ -5,7 +5,7 @@ import {
   STITCH_NAMES,
   summarizeMaterials,
 } from '@amizu/pattern';
-import type { ChartLayout } from './chart-layout.ts';
+import type { ChartLayout, Range } from './chart-layout.ts';
 import { rangesText } from './pattern-text.ts';
 
 /** 図に出てくる記号。いつも同じ順に並べる */
@@ -34,12 +34,13 @@ export function guideOf({ kind, start, rounds }: ChartLayout): string {
   return `丸の中の番号が段の始まりです。内側から外へ、左回りに編みます。${from}${extra}`;
 }
 
-/** 糸と、替える段。帯は、目がいちばん多い `main` のほかの糸に付く。例「帯の所はベージュ（6〜7 段）」 */
-export function yarnNotes(pattern: Pattern, part: Part, main: string): string[] {
+/** `range` の段で使う糸と、替える段。帯は、目がいちばん多い `main` のほかの糸に付く。例「帯の所はベージュ（6〜7 段）」 */
+export function yarnNotes(pattern: Pattern, part: Part, main: string, range: Range): string[] {
   const nameOf = (yarn: string) => pattern.yarns.find(({ id }) => id === yarn)?.name ?? yarn;
   const others = summarizeMaterials(pattern).yarns.flatMap(({ id, uses }) => {
     const use = id === main ? undefined : uses.find((one) => one.part === part.id);
-    return use ? [`帯の所は${nameOf(id)}（${rangesText(use.rounds)} 段）`] : [];
+    const rounds = use?.rounds.filter((round) => round >= range.from && round <= range.to) ?? [];
+    return rounds.length > 0 ? [`帯の所は${nameOf(id)}（${rangesText(rounds)} 段）`] : [];
   });
   return [`糸は${nameOf(main)}`, ...others];
 }

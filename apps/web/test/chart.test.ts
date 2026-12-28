@@ -144,6 +144,15 @@ describe('記号図の配置', () => {
     ).toBeLessThan(0.5);
   });
 
+  it('1 目に何目編み入れても、図からはみ出さない', () => {
+    for (const count of [5, 9, 12, 20]) {
+      const rounds = [[sc(6)], [{ same: [dc(count)] }, sc(5)]];
+      expectSound(expand(single({ rounds })));
+      const start = { type: 'chain', count: 6 } as const;
+      expectSound(expand(single({ start, mode: 'flat', rounds })));
+    }
+  });
+
   it('となり合う細編みは、重ならない', () => {
     for (const part of [...expandAll(bear), expand(motif)]) {
       for (const { glyphs } of layoutChart(part).rounds) {

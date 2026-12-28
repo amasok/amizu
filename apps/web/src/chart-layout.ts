@@ -29,6 +29,8 @@ export interface ChartRound {
   /** 段の内側と外側の `r` */
   inner: number;
   outer: number;
+  /** 記号が届く、いちばん遠い `r`。広く開いた扇は、段の外側に出る */
+  reach: number;
   /** 横の広がり。往復の図だけで使う */
   left: number;
   right: number;
@@ -352,8 +354,9 @@ export function layoutChart(part: ExpandedPart, range?: Range): ChartLayout {
       reversed,
       inner,
       outer,
-      left: Math.min(...across) - 0.5,
-      right: Math.max(...across) + 0.5,
+      reach: Math.max(outer, ...glyphs.map(({ at }) => frame.distance(at) + 0.3)),
+      left: Math.min(...across.map((x) => x - 0.5), ...glyphs.map(({ at }) => at.x - 0.4)),
+      right: Math.max(...across.map((x) => x + 0.5), ...glyphs.map(({ at }) => at.x + 0.4)),
       glyphs,
       turning,
       strips,
@@ -384,7 +387,7 @@ export const SIDE = 3.8;
 /** 全体の広さと、往復の図の番号の場所を決める */
 function finish(layout: Omit<ChartLayout, 'box'>): ChartLayout {
   const { frame, chains, rounds } = layout;
-  const top = Math.max(...rounds.map(({ outer }) => outer)) + 0.5;
+  const top = Math.max(...rounds.map(({ reach }) => reach)) + 0.5;
   if (frame.round) {
     const half = frame.length(0) / 4 + top;
     return { ...layout, box: { x: -half, y: -top, width: 2 * half, height: 2 * top } };
@@ -392,13 +395,18 @@ function finish(layout: Omit<ChartLayout, 'box'>): ChartLayout {
   const xs = chains.map(({ at }) => at.x);
   const left = Math.min(...xs.map((x) => x - 0.5), ...rounds.map((one) => one.left));
   const right = Math.max(...xs.map((x) => x + 0.5), ...rounds.map((one) => one.right));
+  // 大きく傾いた扇は、作り目より下に出ることがある
+  const bottom = Math.max(
+    0.7,
+    ...rounds.flatMap(({ glyphs }) => glyphs.map(({ at }) => at.y + 0.4)),
+  );
   return {
     ...layout,
     rounds: rounds.map((one) => ({
       ...one,
       label: { x: one.reversed ? left - 1.7 : right + 1.7, y: one.label.y },
     })),
-    box: { x: left - SIDE, y: -top, width: right - left + 2 * SIDE, height: top + 0.7 },
+    box: { x: left - SIDE, y: -top, width: right - left + 2 * SIDE, height: top + bottom },
   };
 }
 

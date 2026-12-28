@@ -122,8 +122,10 @@ export interface ChartTile {
 
 /** 記号の大きさ (px)。目の多い編みぐるみは `best`、模様や往復編みは `large` まで大きくする。1 列に `column` より小さくしか入らなければ 2 列分に、`least` より小さければ分ける */
 export const UNIT = { best: 12, large: 20, column: 10, least: 9 } as const;
-/** 題と図の名前を除いた、図に使える高さ */
-const ROOM = PAPER.height - 110;
+/** 2 枚目からの題の高さ。styles.css の `.paper-head.running` と合わせる */
+export const RUNNING = 56;
+/** 図に使える高さ。紙の題と、いちばん長い部品の名前でも収まる見出しの分 (164) を除く */
+export const ROOM = PAPER.height - RUNNING - 164;
 /** 分けた図が、となりと重なる幅 (目) */
 const OVERLAP = 1;
 /** 1 回の印刷で描く記号の上限。端末が固まらないようにするため */
@@ -158,6 +160,9 @@ export function chartTiles(part: ExpandedPart): ChartTile[] {
     const range = { from, to: from + low - 1 };
     from += low;
     const { box, kind } = layout;
+    // 段が決まると、見込んだ枚数が要らないことがある (横に長い長円など)
+    columns = countOf(box.width, most.width);
+    rows = countOf(box.height, most.height);
     const best = kind === 'rings' ? UNIT.best : UNIT.large;
     if (columns * rows === 1) {
       const inColumn = Math.min(best, PAPER.column / box.width, ROOM / box.height);

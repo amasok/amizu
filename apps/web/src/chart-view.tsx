@@ -106,7 +106,7 @@ export function PartChart({ pattern, part }: { pattern: Pattern; part: Part }) {
       <Legend marks={marks} />
       <small>
         {guideOf(layout)}
-        {yarnNotes(pattern, part, layout.main)
+        {yarnNotes(pattern, part, layout.main, range)
           .map((note) => `${note}。`)
           .join('')}
       </small>
@@ -186,6 +186,8 @@ function ZoomChart(props: {
     if (pointers.current.size === 0) moved.current = 0;
     else moved.current = Infinity;
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    // 枠の外で離しても、離したことが分かるようにする
+    event.currentTarget.setPointerCapture(event.pointerId);
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const before = pointers.current.get(event.pointerId);
@@ -195,7 +197,6 @@ function ZoomChart(props: {
     const other = [...pointers.current].find(([id]) => id !== event.pointerId)?.[1];
     pointers.current.set(event.pointerId, now);
     moved.current += Math.hypot(dx, dy);
-    if (moved.current > TAP) event.currentTarget.setPointerCapture(event.pointerId);
     if (other) {
       const far = (one: Point) => Math.max(20, Math.hypot(one.x - other.x, one.y - other.y));
       zoomBy(far(now) / far(before), { x: (now.x + other.x) / 2, y: (now.y + other.y) / 2 });

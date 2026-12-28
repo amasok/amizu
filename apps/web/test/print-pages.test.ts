@@ -9,6 +9,7 @@ import {
   type Page,
   paginate,
   PAPER,
+  ROOM,
   UNIT,
 } from '../src/print-pages.ts';
 
@@ -125,7 +126,6 @@ describe('紙の記号図', () => {
     return result.pattern.parts.flatMap(({ id }) => expandPart(result.pattern, id) ?? []);
   };
   const tilesOf = (input: unknown) => expandAll(input).map(chartTiles);
-  const tall = 910;
 
   it('見本は、どの部品も 1 列に 1 枚で収まる', () => {
     for (const tiles of [...tilesOf(bear), ...tilesOf(motif)]) {
@@ -141,6 +141,7 @@ describe('紙の記号図', () => {
   it.each([
     ['細長い筒', single({ rounds: same(200, 8) })],
     ['大きい輪', single({ start: { type: 'chain-ring', count: 400 }, rounds: same(20, 400) })],
+    ['大きな底', single({ start: chain(90), mode: 'joined', rounds: same(20, 180) })],
     ['マフラー', single({ start: chain(40), mode: 'flat', rounds: same(200, 40) })],
     ['幅の広い布', single({ start: chain(400), mode: 'flat', rounds: same(50, 400) })],
   ])('%s も、記号を小さくしすぎずに、すべての段を描く', (_name, input) => {
@@ -149,11 +150,21 @@ describe('紙の記号図', () => {
     for (const { range, view, unit, wide, layout, sheet } of tiles) {
       expect(unit).toBeGreaterThanOrEqual(UNIT.least);
       expect(view.width * unit).toBeLessThanOrEqual((wide ? PAPER.width : PAPER.column) + 0.01);
-      expect(view.height * unit).toBeLessThanOrEqual(tall + 0.01);
+      expect(view.height * unit).toBeLessThanOrEqual(ROOM + 0.01);
       if (!sheet || (sheet.row === 1 && sheet.column === 1)) {
         expect(range.from).toBe(last + 1);
         last = range.to;
       }
+      // 何も描いていない図を作らない
+      const marks = layout.rounds.flatMap(({ glyphs }) => glyphs);
+      const seen = marks.filter(
+        ({ at }) =>
+          at.x > view.x &&
+          at.x < view.x + view.width &&
+          at.y > view.y &&
+          at.y < view.y + view.height,
+      );
+      expect(seen.length).toBeGreaterThan(0);
       // 分けた図は、合わせると全体になる
       if (sheet?.row === sheet?.rows && sheet?.column === sheet?.columns) {
         const { box } = layout;
