@@ -22,6 +22,17 @@ export const StitchMark = ({ mark, label = false }: { mark: Mark; label?: boolea
     height={18}
     viewBox="0 0 24 24"
   >
-    <path d={PATHS[mark]} />
+    <path className={mark === 'sl' ? 'dot' : undefined} d={PATHS[mark]} />
   </svg>
+);
+
+export const Legend = ({ marks }: { marks: readonly Mark[] }) => (
+  <ul className="legend" aria-label="記号">
+    {marks.map((mark) => (
+      <li key={mark}>
+        <StitchMark mark={mark} />
+        {STITCH_NAMES[mark]}
+      </li>
+    ))}
+  </ul>
 );
