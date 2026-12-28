@@ -136,7 +136,8 @@ small {
 }
 
 /* 画面の枠。中身が短くても、足元のボタンは下に付く */
-#root {
+#root,
+.login-over > div {
   display: flex;
   flex-direction: column;
   max-width: 36rem;
@@ -223,10 +224,20 @@ a.button:hover {
   color: #ffffff;
 }
 
+a.button.secondary:hover {
+  color: var(--blue-dark);
+}
+
 .button.secondary {
   border: 2px solid var(--blue);
   color: var(--blue);
   background: var(--page);
+}
+
+.button.secondary:disabled {
+  opacity: 1;
+  border-color: var(--line);
+  color: var(--text-soft);
 }
 
 .button.danger {
@@ -313,6 +324,10 @@ a.button:hover {
   background: #ffffff;
 }
 
+.top .icon-button {
+  color: inherit;
+}
+
 .stitches {
   display: block;
   width: 100%;
@@ -382,6 +397,11 @@ a.button:hover {
   text-align: center;
 }
 
+.welcome h1 {
+  font-size: 1.5rem;
+  line-height: 2.25rem;
+}
+
 .welcome h2 {
   font-size: 1.375rem;
   line-height: 2rem;
@@ -389,6 +409,133 @@ a.button:hover {
 
 .welcome p {
   color: var(--text-soft);
+}
+
+/* ログイン */
+.hero {
+  align-items: center;
+  gap: 0.625rem;
+  padding-top: 2rem;
+}
+
+.hero h1 {
+  font-size: 2.125rem;
+}
+
+.hero p {
+  margin-bottom: 0.875rem;
+}
+
+.login {
+  gap: 1rem;
+  padding-top: 1.75rem;
+}
+
+.or {
+  text-align: center;
+  font-size: 0.9375rem;
+  color: var(--text-soft);
+}
+
+.address {
+  overflow-wrap: anywhere;
+}
+
+.field.code input {
+  height: 4.25rem;
+  border: 2px solid var(--blue);
+  border-radius: 0.875rem;
+  font-size: 2rem;
+  font-weight: 700;
+  letter-spacing: 0.25rem;
+  text-align: center;
+}
+
+/* 使っている途中で切れたときに、下の画面を残したまま重ねる */
+.login-over {
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--text);
+  background: var(--page);
+}
+
+.key-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 7rem;
+  height: 7rem;
+  border-radius: 2rem;
+  background: var(--yellow);
+}
+
+/* 設定 */
+.storage {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  font-size: 0.9375rem;
+}
+
+.storage h2 {
+  margin-bottom: 0.75rem;
+}
+
+progress {
+  display: block;
+  width: 100%;
+  height: 0.875rem;
+  overflow: hidden;
+  appearance: none;
+  border: 0;
+  border-radius: 0.4375rem;
+  background: var(--line);
+}
+
+progress::-webkit-progress-bar {
+  background: var(--line);
+}
+
+progress::-webkit-progress-value {
+  background: var(--blue);
+}
+
+progress::-moz-progress-bar {
+  background: var(--blue);
+}
+
+.passkeys {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin-top: -0.5rem;
+}
+
+.passkeys li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.passkeys span {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.4375rem;
+}
+
+.button.remove {
+  min-height: 2.75rem;
+  padding: 0 0.875rem;
+  border: 1.5px solid var(--red);
+  border-radius: 0.75rem;
+  font-size: 0.9375rem;
+  color: var(--red);
+  background: var(--page);
 }
 
 /* 作品 */
