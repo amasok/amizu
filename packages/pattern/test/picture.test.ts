@@ -152,6 +152,30 @@ describe('色と形', () => {
     expect(find('back', red).count).toBe(0);
   });
 
+  it.each([48, 36, 30, 10])('%i 目の段の 1 目だけの色替えも、どこにあっても絵に出る', (count) => {
+    const views = ['front', 'side', 'back'] as const;
+    const plain = { start: { type: 'chain-ring', count }, stuffing: 'none' };
+    for (let i = 0; i < count; i += 1) {
+      const ops = [
+        ...(i > 0 ? [sc(i)] : []),
+        sc(1, 'R'),
+        ...(i + 1 < count ? [sc(count - 1 - i)] : []),
+      ];
+      const rounds = Array.from({ length: 6 }, () => round('W', ...ops));
+      for (const [mode, shown] of [
+        ['spiral', [...views, 'angle']],
+        ['flat', ['front', 'back']],
+      ] as const) {
+        const start = mode === 'flat' ? { type: 'chain', count } : plain.start;
+        const { find } = look(pattern([tube('body', rounds, { ...plain, start, mode })]));
+        const seen = shown.map((view) => find(view, red).count);
+        // 平らな部品では、表と裏の両方に出る
+        const least = mode === 'flat' ? Math.min(...seen) : Math.max(...seen);
+        expect(least, `${mode} ${String(i)}`).toBeGreaterThan(0);
+      }
+    }
+  });
+
   it('往復に編む部品は、奇数段を右から、偶数段を左から編む', () => {
     const flat = {
       ...tube('body', [round('W', sc(4, 'R'), sc(12)), round('W', sc(4, 'B'), sc(12))]),

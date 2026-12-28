@@ -261,18 +261,40 @@ const paint = (
       spread(round.ops, round.yarn, colorOf, stitches);
       spreadOf = index;
     }
+    const own = colorOf(round.yarn);
     for (let j = 0; j < around; j += 1) {
-      const middle = (j + 0.5) / around;
-      let place = (middle - seam + 1) % 1;
-      if (!isTube) {
-        // 手前の面は右から左へ、奥の面は左から右へ回る。奇数段は、右から左へ編む
-        const across = middle < 0.5 ? 2 * middle : 2 - 2 * middle;
-        place = index % 2 === 0 ? across : 1 - across;
-      }
-      const stitch = Math.min(stitches.length - 1, Math.floor(place * stitches.length));
-      colors[from + j] = stitches[stitch] ?? 0;
+      const { place, width } = isTube
+        ? { place: ((j + 0.5) / around - seam + 1) % 1, width: 1 / around }
+        : placeOnRow(j, around / 2, index % 2 === 0);
+      colors[from + j] = pickColor(stitches, place, width, own);
     }
   });
+};
+
+/** 往復に編む段の、`j` 番目の区切りの真ん中 (編み始めが 0、終わりが 1) と幅。左右の縁は幅を 0 にする */
+const placeOnRow = (j: number, half: number, fromRight: boolean) => {
+  // 手前の面は右から左へ、奥の面は左から右へ回り、それぞれの終わりに縁が 1 つある
+  const along = Math.min(1, ((j % half) + 0.5) / (half - 1));
+  const across = j < half ? along : 1 - along;
+  const isEdge = j % half === half - 1;
+  // 奇数段は、右から左へ編む
+  return { place: fromRight ? across : 1 - across, width: isEdge ? 0 : 1 / (half - 1) };
+};
+
+/**
+ * 1 区切りの色。中に入る目のどれかが段の糸と違う色なら、それを選ぶ。1 目だけの色替えも絵に残すため。
+ * どの目も、ちょうど 1 つの区切りに入る。目より細かい区切りでは、真ん中にある目の色
+ */
+const pickColor = (stitches: readonly number[], place: number, width: number, own: number) => {
+  const count = stitches.length;
+  // 目の真ん中が境目に重なっても、隣り合う区切りが同じ側に決めるように、少しずらす
+  const indexAt = (edge: number) => Math.max(0, Math.ceil(edge * count - 0.5 - 1e-6));
+  const to = Math.min(count, indexAt(place + width / 2));
+  for (let i = indexAt(place - width / 2); i < to; i += 1) {
+    const color = stitches[i];
+    if (color !== undefined && color !== own) return color;
+  }
+  return stitches[Math.min(count - 1, Math.floor(place * count))] ?? own;
 };
 
 /** 丸い付属品の、横・縦・奥行きと、面からの高さ。大きさ 1 で、付ける面が z = 0 */
