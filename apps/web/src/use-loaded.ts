@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError, messageOf } from './api.ts';
 import { useConnection } from './offline/connection.ts';
 
@@ -19,12 +19,15 @@ export function useLoaded<T>(
   const [attempt, setAttempt] = useState(0);
   const { round } = useConnection();
   const renewal = keep ? 0 : round;
+  /** いちばん新しい読み込みか、画面での変更。それより前の読み込みの結果は使わない */
+  const latest = useRef(0);
 
   useEffect(() => {
-    let current = true;
+    latest.current += 1;
+    const mine = latest.current;
     load(key).then(
       (value) => {
-        if (!current) return;
+        if (latest.current !== mine) return;
         // 変わっていなければ、立体や記号図を描き直させない
         setResult((before) =>
           before.state === 'ready' && isSame(before.value, value)
@@ -33,7 +36,7 @@ export function useLoaded<T>(
         );
       },
       (error: unknown) => {
-        if (!current) return;
+        if (latest.current !== mine) return;
         const isGone = error instanceof ApiError && error.code === 'not_found';
         // 読み直しの失敗では、出している画面を消さない
         const failed = { state: 'failed', message: messageOf(error) } as const;
@@ -41,13 +44,14 @@ export function useLoaded<T>(
       },
     );
     return () => {
-      current = false;
+      latest.current += 1;
     };
   }, [load, key, attempt, renewal]);
 
   return {
     result,
     setValue: (value: T) => {
+      latest.current += 1;
       setResult({ state: 'ready', value });
     },
     retry: () => {

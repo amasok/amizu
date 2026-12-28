@@ -35,10 +35,19 @@ async function fetchFile(path: string): Promise<Response> {
   return response;
 }
 
-/** 前の版のタブが開いていることがあるので、1 つ前の版の部品は残す */
+/** 使い始めた版に付ける印。使われずに次の版に替わったものと見分ける */
+const USED = '/used';
+
+/** 前の版のタブが開いていることがあるので、直前に使っていた版の部品は残す */
 async function discardOld(): Promise<void> {
   const names = (await caches.keys()).filter((name) => name.startsWith(PREFIX) && name !== CACHE);
-  await Promise.all(names.slice(0, -1).map((name) => caches.delete(name)));
+  const used: string[] = [];
+  for (const name of names) {
+    if (await (await caches.open(name)).match(USED)) used.push(name);
+  }
+  const last = used.at(-1);
+  await Promise.all(names.filter((name) => name !== last).map((name) => caches.delete(name)));
+  await (await caches.open(CACHE)).put(USED, new Response());
 }
 
 worker.addEventListener('install', (event) => {
@@ -67,9 +76,16 @@ worker.addEventListener('fetch', (event) => {
     if (url.searchParams.has('reset')) return;
     event.respondWith(answer('/', request));
   } else if (files.includes(url.pathname) || isAsset(url.pathname)) {
-    event.respondWith(answer(url.pathname, request));
+    event.respondWith(answerFile(url.pathname, event));
   }
 });
+
+/** `/?reset` の画面には、部品も控えから渡さない。控えの部品が壊れていても戻れるように */
+async function answerFile(path: string, { request, clientId }: FetchEvent): Promise<Response> {
+  const client = clientId ? await worker.clients.get(clientId) : undefined;
+  if (client && new URL(client.url).searchParams.has('reset')) return fetch(request);
+  return answer(path, request);
+}
 
 async function answer(path: string, request: Request): Promise<Response> {
   let kept: Response | undefined;

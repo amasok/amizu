@@ -110,15 +110,24 @@ export function onLoggedOut(ask: AskLogin): () => void {
 
 /** 端末に残す控え (docs/design.md の「オフライン」) */
 export const store = createStore();
-/** この画面から控えを読み書きするための印。控えを使えない端末では null */
-let hold: Hold | null = null;
-export const currentHold = () => hold;
-
 /**
  * この画面を開いている人。初めにログインした人のまま変えない。
  * 人が替わるときは画面ごと読み込み直すので、前の人の操作が残っていても、新しい人としては送られない
  */
 let user: string | undefined;
+/** この端末で、控えを使えるか */
+let canKeep = false;
+/**
+ * 控えを読み書きするための印。控えがこの画面の人のものでなければ null。
+ * 別のタブでログインし直すと替わるので、覚えずに、使うたびに読む
+ */
+export async function currentHold(): Promise<Hold | null> {
+  const owner = await store.owner();
+  return owner && owner.session.userId === user ? owner.hold : null;
+}
+
+/** この画面から送った変更の数。変更の前に頼んだ読み込みは、古い中身かもしれないので残さない */
+let writes = 0;
 
 /** 圏外でログアウトした印。サーバーのセッションを消すまで、ほかの要求を送らない */
 const leaving = markOf('amizu-logout');
@@ -143,7 +152,8 @@ async function finishLeaving(): Promise<void> {
   await navigator.locks.request('amizu-logout', async () => {
     if (!leaving.isSet()) return;
     const headers = { 'Content-Type': 'application/json' };
-    const response = await fetchApi('/logout', { method: 'POST', headers, body: '{}' });
+    const signal = AbortSignal.timeout(SLOW);
+    const response = await fetchApi('/logout', { method: 'POST', headers, body: '{}', signal });
     if (!response.ok) throw new ApiError('internal_error');
     leaving.set(false);
   });
@@ -157,24 +167,36 @@ async function respond(
   init: RequestInit = {},
 ): Promise<Response> {
   await finishLeaving();
-  const held = hold;
+  // 送る前の持ち主。この後に別のタブでログインし直した控えは消さない
+  const asked = store.owner();
   const headers = {
     ...(user !== undefined && { [USER_HEADER]: user }),
     ...(body !== undefined && {
       'Content-Type': body instanceof Blob ? 'image/jpeg' : 'application/json',
     }),
   };
-  const response = await fetchApi(path, {
-    ...init,
-    method,
-    headers,
-    ...(body !== undefined && { body: body instanceof Blob ? body : JSON.stringify(body) }),
-  });
+  const isWrite = method !== 'GET';
+  if (isWrite) writes += 1;
+  let response: Response;
+  try {
+    response = await fetchApi(path, {
+      ...init,
+      method,
+      headers,
+      ...(body !== undefined && { body: body instanceof Blob ? body : JSON.stringify(body) }),
+    });
+  } finally {
+    if (isWrite) writes += 1;
+  }
   if (response.ok) return response;
   const content: unknown = await response.json().catch(() => null);
   const error = new ApiError(errorSchema.safeParse(content).data?.error ?? 'internal_error');
-  // この人としては、もう読めない。ほかのタブが新しい人で使い始めた控えには触らない
-  if (held && lostBy(error)) await store.clear(held.epoch);
+  const why = lostBy(error);
+  const owner = why && (await asked);
+  // だれのログインも残っていないか、この画面の人が替わっている。別のタブの、次の人の控えには触らない
+  if (owner && (why === 'unauthorized' || owner.session.userId === user)) {
+    await store.clear(owner.hold.epoch);
+  }
   throw error;
 }
 
@@ -214,16 +236,33 @@ async function request(
 const isUnreachable = (error: unknown) =>
   error instanceof ApiError && (error.code === 'offline' || error.code === 'internal_error');
 
+const isGone = (error: unknown) => error instanceof ApiError && error.code === 'not_found';
+
 /** 控えがあるときに、応答を待つ長さ。電波が弱いときに、待たせ続けないため */
 const SLOW = 5_000;
-/** 控えを見せた後に届いた応答。すぐに読み直すときに 1 回だけ使う */
-const late = new Map<string, { content: unknown; at: number }>();
+/** 控えを見せた後に届いた応答。画面の読み直しで使う。遅い回線で、読み直しが次の遅い要求を呼び続けないため */
+const late = new Map<string, { content: unknown; at: number; writes: number }>();
+const LATE_AGE = 60_000;
+/** 送っている途中の、読むだけの要求。同じものを重ねて送らない */
+const sending = new Map<string, { content: Promise<unknown>; writes: number }>();
+function get(path: string): Promise<unknown> {
+  const before = sending.get(path);
+  if (before?.writes === writes) return before.content;
+  const next = { content: request('GET', path), writes };
+  sending.set(path, next);
+  const forget = () => {
+    if (sending.get(path) === next) sending.delete(path);
+  };
+  next.content.then(forget, forget);
+  return next.content;
+}
 
 /** `fresh` を待つ。届かないか遅ければ、控えを返す */
 async function orCopy<T>(
   fresh: Promise<T>,
   kept: () => Promise<Copy<T> | null>,
-  onLate: (value: T) => void,
+  onLate: () => void,
+  onLateError: (error: unknown) => void = () => undefined,
 ): Promise<{ value: T; copyAt: number | null }> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const slow = new Promise<'slow'>((resolve) => {
@@ -234,14 +273,14 @@ async function orCopy<T>(
     if (first !== 'slow') return { ...first, copyAt: null };
     const copy = await kept();
     if (!copy) return { value: await fresh, copyAt: null };
-    fresh.then(onLate, () => undefined);
+    fresh.then(onLate, onLateError);
     return { value: copy.value, copyAt: copy.savedAt };
   } catch (error) {
     if (!isUnreachable(error)) throw error;
     const copy = await kept();
     if (copy) return { value: copy.value, copyAt: copy.savedAt };
     const isOffline = error instanceof ApiError && error.code === 'offline';
-    throw isOffline && hold ? new ApiError('no_copy') : error;
+    throw isOffline && canKeep && user !== undefined ? new ApiError('no_copy') : error;
   } finally {
     clearTimeout(timer);
   }
@@ -254,30 +293,53 @@ async function read<T>(
   copy: {
     load: (hold: Hold) => Promise<Copy<T> | null>;
     save: (hold: Hold, value: T) => Promise<unknown>;
+    /** サーバーに、もうない */
+    gone?: (hold: Hold) => Promise<void>;
   },
 ): Promise<{ value: T; copyAt: number | null }> {
-  const held = hold;
-  const kept = () => (held ? copy.load(held) : Promise.resolve(null));
+  const holding = currentHold();
+  const kept = async () => {
+    const held = await holding;
+    return held && copy.load(held);
+  };
   const arrived = late.get(path);
-  late.delete(path);
-  if (arrived && Date.now() - arrived.at < 2 * SLOW) {
+  if (arrived?.writes === writes && Date.now() - arrived.at < LATE_AGE) {
     return { value: parse(arrived.content), copyAt: null };
   }
+  late.delete(path);
   if (connection.get().isOffline) {
     const found = await kept();
     if (found) return { value: found.value, copyAt: found.savedAt };
   }
+  const before = writes;
   let content: unknown;
+  const save = async (value: T) => {
+    const held = await holding;
+    if (held && before === writes) await copy.save(held, value);
+  };
   const fresh = (async () => {
-    content = await request('GET', path);
+    try {
+      content = await get(path);
+    } catch (error) {
+      const held = isGone(error) ? await holding : null;
+      if (held) await copy.gone?.(held);
+      throw error;
+    }
     const value = parse(content);
-    if (held) void copy.save(held, value);
+    void save(value);
     return value;
   })();
-  return orCopy(fresh, kept, () => {
-    late.set(path, { content, at: Date.now() });
-    connection.renew();
-  });
+  return orCopy(
+    fresh,
+    kept,
+    () => {
+      if (before === writes) late.set(path, { content, at: Date.now(), writes });
+      connection.renew();
+    },
+    (error) => {
+      if (isGone(error)) connection.renew();
+    },
+  );
 }
 
 /** 画面の主な中身を読む。控えを見せたら、いつのものかを帯に出す */
@@ -290,16 +352,15 @@ async function readShown<T>(...args: Parameters<typeof read<T>>): Promise<T> {
 /** ログインを確かめ、控えの持ち主にする */
 async function enter(ask: () => Promise<unknown>): Promise<Session> {
   const epoch = await store.epoch();
+  canKeep = epoch !== null;
   try {
     const session = sessionSchema.parse(await ask());
     user ??= session.userId;
     // 別の人なら、前の人の控えを消すだけにする。この画面は、これから読み込み直す
-    const entered = epoch === null ? null : await store.enter(session, epoch);
-    // 確かめている間にログインし直していたら、そのときの印を使い続ける
-    hold = user === session.userId ? (entered ?? hold) : null;
+    if (epoch !== null) await store.enter(session, epoch);
     return session;
   } catch (error) {
-    if (epoch !== null && lostBy(error)) await store.clear(epoch);
+    if (epoch !== null && lostBy(error) === 'unauthorized') await store.clear(epoch);
     throw error;
   }
 }
@@ -312,7 +373,7 @@ export async function getSession(): Promise<Session | null> {
     const owner = await store.owner();
     if (!owner) return null;
     user ??= owner.session.userId;
-    hold ??= owner.hold;
+    canKeep = true;
     return { value: owner.session, savedAt: 0 };
   };
   try {
@@ -345,11 +406,12 @@ export const passkeyLogin = (assertion: PasskeyLogin): Promise<Session> =>
 /**
  * 控えを消してから、サーバーのセッションを消す。圏外なら、次につながったときに、ほかの要求より先に消す。
  * それを覚えられない端末では投げるので、つながってから押し直してもらう
+ * @param onCleared 控えを消し終えた。サーバーの応えを待たずに、ほかのタブに伝える
  */
-export async function logout(): Promise<void> {
+export async function logout(onCleared: () => void = () => undefined): Promise<void> {
   const isMarked = leaving.set(true);
-  hold = null;
   await store.clear();
+  if (isMarked) onCleared();
   try {
     if (isMarked) await finishLeaving();
     else await send('POST', '/logout', {});
@@ -378,7 +440,7 @@ async function remove(path: string): Promise<void> {
   try {
     await request('DELETE', path);
   } catch (error) {
-    if (!(error instanceof ApiError && error.code === 'not_found')) throw error;
+    if (!isGone(error)) throw error;
   }
 }
 
@@ -392,34 +454,34 @@ export const listWorks = (): Promise<WorkSummary[]> =>
     },
   });
 /** 作品が消されたか、見えなくなっていれば、控えからも消す */
-async function dropIfGone<T>(id: string, work: Promise<T>): Promise<T> {
-  const held = hold;
+export const getWork = (id: string): Promise<Work> =>
+  readShown(at(id), (content) => workSchema.parse(content), {
+    load: (held) => store.work(held, id),
+    save: keepWork,
+    gone: (held) => store.dropWork(held, id),
+  });
+/** 直す画面のために、サーバーからだけ読む。古い控えを元に直さないため */
+export async function getFreshWork(id: string): Promise<Work> {
+  const holding = currentHold();
   try {
-    return await work;
+    return await written('GET', at(id));
   } catch (error) {
-    const isGone = error instanceof ApiError && error.code === 'not_found';
-    if (held && isGone) await store.dropWork(held, id);
+    const held = isGone(error) ? await holding : null;
+    if (held) await store.dropWork(held, id);
     throw error;
   }
 }
-export const getWork = (id: string): Promise<Work> =>
-  dropIfGone(
-    id,
-    readShown(at(id), (content) => workSchema.parse(content), {
-      load: (held) => store.work(held, id),
-      save: keepWork,
-    }),
-  );
-/** 直す画面のために、サーバーからだけ読む。古い控えを元に直さないため */
-export const getFreshWork = (id: string): Promise<Work> => dropIfGone(id, written('GET', at(id)));
 async function keepWork(held: Hold, work: Work): Promise<void> {
   if (await store.saveWork(held, work, true)) onRead({ work });
 }
 /** 作品を返す要求。返ってきた作品を控えにも残す */
 async function written(method: string, path: string, body?: unknown): Promise<Work> {
-  const held = hold;
+  const holding = currentHold();
+  const before = writes;
   const work = workSchema.parse(await request(method, path, body));
-  if (held) void keepWork(held, work);
+  void holding.then((held) => {
+    if (held && (method !== 'GET' || before === writes)) void keepWork(held, work);
+  });
   return work;
 }
 
@@ -430,10 +492,18 @@ export const onWorksRead = (listener: typeof onRead): void => {
   onRead = listener;
 };
 
+/** 待つ間に変更を送っていたら、古い中身かもしれないので投げる。残りは次の回に読む */
+async function sendUnlessWritten(path: string): Promise<unknown> {
+  const before = writes;
+  const content = await send('GET', path);
+  if (before !== writes) throw new ApiError('conflict');
+  return content;
+}
+
 /** 裏で控えを残すための読み方。ログインの画面を出さず、控えも返さない */
 export const background = {
-  works: async () => workListSchema.parse(await send('GET', '/works')).works,
-  work: async (id: string) => workSchema.parse(await send('GET', at(id))),
+  works: async () => workListSchema.parse(await sendUnlessWritten('/works')).works,
+  work: async (id: string) => workSchema.parse(await sendUnlessWritten(at(id))),
   versions: async (id: string) =>
     versionListSchema.parse(await send('GET', versionsAt(id))).versions,
   version: async (id: string, number: number) =>
@@ -455,8 +525,9 @@ export const updateWork = (id: string, fields: UpdateWork): Promise<Work> =>
 export const changeVisibility = (id: string, visibility: Visibility): Promise<Work> =>
   written('PUT', `${at(id)}/visibility`, { visibility });
 export const deleteWork = async (id: string): Promise<void> => {
-  const held = hold;
+  const holding = currentHold();
   await request('DELETE', at(id));
+  const held = await holding;
   if (held) await store.dropWork(held, id);
 };
 

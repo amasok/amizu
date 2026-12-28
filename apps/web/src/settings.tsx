@@ -295,7 +295,7 @@ function LogoutOthers() {
 }
 
 const loadCopies = async () => {
-  const hold = currentHold();
+  const hold = await currentHold();
   const held = hold && (await store.held(hold));
   return held && { works: held.works.size, bytes: held.bytes };
 };

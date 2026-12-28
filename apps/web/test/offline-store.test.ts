@@ -90,6 +90,24 @@ describe('残して読む', () => {
     expect(await store.pattern(hold, 'bear', 2)).toBeNull();
   });
 
+  it('一覧の見本の写真は、作品より先に届いても残し、作品を残した後も使う', async () => {
+    const { store, hold } = await enter(HANA, { limit: 10_000 });
+    await store.saveList(hold, [summary(bear), summary(work('new', { updatedAt: 9 }))]);
+    expect(await store.savePhoto(hold, 'bear', 'p1', jpeg(8_000))).toBe(true);
+    expect(await store.savePhoto(hold, 'bear', 'p2', jpeg(10))).toBe(false);
+    await store.saveWork(hold, bear, false);
+    expect(await store.photo(hold, 'bear', 'p1')).not.toBeNull();
+    // 作品の控えがない見本も、上限を超えたら消える
+    await store.dropWork(hold, 'bear');
+    await store.saveList(hold, [
+      summary(bear),
+      summary(work('new', { updatedAt: 9, photos: [photo('n')] })),
+    ]);
+    expect(await store.savePhoto(hold, 'bear', 'p1', jpeg(8_000))).toBe(true);
+    expect(await store.savePhoto(hold, 'new', 'n', jpeg(8_000))).toBe(true);
+    expect(await store.photo(hold, 'bear', 'p1')).toBeNull();
+  });
+
   it('作品の控えに載っていない写真は残さない', async () => {
     const { store, hold } = await withBear();
     expect(await store.savePhoto(hold, 'bear', 'other', jpeg(1))).toBe(false);

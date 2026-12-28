@@ -12,7 +12,7 @@ export function Photo(props: {
   lazy?: boolean;
 }) {
   const { workId, id, lazy = false } = props;
-  const { round } = useConnection();
+  const { round, isOffline } = useConnection();
   const [shown, setShown] = useState<{ id: string; url: string | null } | null>(null);
   const image = useRef<HTMLImageElement>(null);
   const broken = useRef('');
@@ -53,13 +53,14 @@ export function Photo(props: {
   }, [workId, id, lazy, round, isReady]);
 
   if (shown?.id === id && shown.url === null) {
-    const label = props.alt && `${props.alt}（控えがありません）`;
+    const why = isOffline ? '控えなし' : '読めません';
+    const label = props.alt && `${props.alt}（${why}）`;
     return (
       <span
         className={`no-photo ${props.className ?? ''}`}
         {...(label && { role: 'img', 'aria-label': label })}
       >
-        控えなし
+        {why}
       </span>
     );
   }

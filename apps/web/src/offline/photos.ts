@@ -13,11 +13,13 @@ export function fetchPhoto(workId: string, id: string): Promise<ReadPhoto> {
   const key = `${workId}/${id}`;
   const before = reading.get(key);
   if (before) return before;
-  const hold = currentHold();
+  const holding = currentHold();
   const next = (async () => {
     try {
       const photo = await background.photo(workId, id);
-      const saved = hold ? store.savePhoto(hold, workId, id, photo) : Promise.resolve(false);
+      const saved = holding.then((hold) =>
+        hold ? store.savePhoto(hold, workId, id, photo) : false,
+      );
       return { photo, saved };
     } finally {
       reading.delete(key);
@@ -40,8 +42,8 @@ export async function photoUrl(workId: string, id: string, isBroken = false): Pr
   if (isBroken) urls.delete(key);
   const known = urls.get(key);
   if (known !== undefined) return known;
-  const hold = currentHold();
-  const copy = hold && !isBroken ? await store.photo(hold, workId, id) : null;
+  const hold = isBroken ? null : await currentHold();
+  const copy = hold ? await store.photo(hold, workId, id) : null;
   const photo = copy ?? (await fetchPhoto(workId, id)).photo;
   // 待つ間に、ほかの所で作られている
   const made = urls.get(key);

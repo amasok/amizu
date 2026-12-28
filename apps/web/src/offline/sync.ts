@@ -12,6 +12,8 @@ import {
 
 /** 一覧を裏で読み直すまでの時間。一覧は、多いと 1 回で D1 の 3,000 行を読む */
 export const LIST_AGE = 30 * 60 * 1000;
+/** 圏外から戻ったときは、見えなくなった作品を早く消すために、短くする */
+export const BACK_AGE = 5 * 60 * 1000;
 /** 一覧で変わりが見えない作品 (写真だけの変更など) を、確かめ直すまでの時間 */
 export const WORK_AGE = 24 * 60 * 60 * 1000;
 /** 1 回に確かめ直す作品と、送る要求の数。残りは次の回に続ける */
@@ -45,7 +47,11 @@ export async function syncCopies(
   shelf: Shelf,
   hold: Hold,
   source: Source,
-  { known, now = Date.now() }: { known?: WorkSummary[] | undefined; now?: number } = {},
+  {
+    known,
+    now = Date.now(),
+    listAge = LIST_AGE,
+  }: { known?: WorkSummary[] | undefined; now?: number; listAge?: number } = {},
 ): Promise<number> {
   let requests = 0;
   const ask = <T>(action: () => Promise<T>): Promise<T> => {
@@ -68,7 +74,7 @@ export async function syncCopies(
     let list = known;
     if (!list) {
       const copy = await shelf.list(hold);
-      const isRecent = copy && Math.abs(now - copy.savedAt) < LIST_AGE;
+      const isRecent = copy && Math.abs(now - copy.savedAt) < listAge;
       list = isRecent ? copy.value : await ask(source.works);
       if (!isRecent) kept(await shelf.saveList(hold, list));
     }

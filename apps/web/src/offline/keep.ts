@@ -1,8 +1,8 @@
 import type { WorkSummary } from '@amizu/contract';
 import { background, currentHold, onWorksRead, store } from '../api.ts';
-import { connection } from './connection.ts';
+import { connection, subscribeConnection } from './connection.ts';
 import { fetchPhoto } from './photos.ts';
-import { syncCopies } from './sync.ts';
+import { BACK_AGE, LIST_AGE, syncCopies } from './sync.ts';
 
 const source = {
   ...background,
@@ -12,19 +12,24 @@ const source = {
 let isRunning = false;
 /** 動いている間に、もう一度頼まれた */
 let next: { known: WorkSummary[] | undefined } | null = null;
+/** 圏外から戻った後、まだ一覧を確かめていない */
+let isBack = false;
 
 async function run(known?: WorkSummary[]): Promise<void> {
   if (isRunning) {
     next = { known: known ?? next?.known };
     return;
   }
-  const hold = currentHold();
-  if (!hold || connection.get().isOffline) return;
+  if (connection.get().isOffline) return;
   isRunning = true;
   try {
+    const hold = await currentHold();
     // いくつタブがあっても、読むのは 1 つだけ
     await navigator.locks.request('amizu-sync', { ifAvailable: true }, async (lock) => {
-      if (lock) await syncCopies(store, hold, source, { known });
+      if (!lock || !hold) return;
+      const listAge = isBack ? BACK_AGE : LIST_AGE;
+      isBack = false;
+      await syncCopies(store, hold, source, { known, listAge });
     });
     if (isInstalled()) await askToPersist();
   } catch {
@@ -42,11 +47,21 @@ export function keepCopies(): () => void {
   const look = () => {
     if (!document.hidden) void run();
   };
+  let wasOffline = connection.get().isOffline;
+  const unsubscribe = subscribeConnection(() => {
+    const { isOffline } = connection.get();
+    if (wasOffline && !isOffline) {
+      isBack = true;
+      look();
+    }
+    wasOffline = isOffline;
+  });
   document.addEventListener('visibilitychange', look);
   // 一覧の画面は、自分で読んだ一覧を渡してくる
   if (window.location.pathname !== '/') void run();
   return () => {
     onWorksRead(() => undefined);
+    unsubscribe();
     document.removeEventListener('visibilitychange', look);
   };
 }

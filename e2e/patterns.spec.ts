@@ -16,6 +16,9 @@ const fits = async (page: Page) => {
   ).toBe(0);
 };
 
+// 裏で控えを残す読み込みが、終わるときに途中でも、テストの失敗にしない
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 test('編み図表 → 材料 → 版の履歴 → 確定', async ({ page }) => {
   const errors: string[] = [];
   await signIn(page, 'patterns-1@example.com');
@@ -82,7 +85,7 @@ test('編み図表 → 材料 → 版の履歴 → 確定', async ({ page }) => 
   await button(page, 'まだ確定しない').click();
   await button(page, '版 2 を確定する').click();
   await button(page, '確定する').click();
-  await expect(page.getByRole('status')).toHaveText('版 2 を確定しました');
+  await expect(page.getByRole('status').filter({ hasText: '版 2 を確定しました' })).toBeVisible();
   await expect(title(page, '見本のくま')).toBeVisible();
   await link(page, '作品').click();
   await expect(page.getByRole('main')).toContainText('確定');
@@ -103,7 +106,7 @@ test('広い画面では、作品と編み図を並べ、その場で確定で�
   await fits(page);
   await button(page, 'これで確定').click();
   await button(page, '確定する').click();
-  await expect(page.getByRole('status')).toHaveText('版 1 を確定しました');
+  await expect(page.getByRole('status').filter({ hasText: '版 1 を確定しました' })).toBeVisible();
   await expect(page.getByRole('banner')).toContainText('確定');
 
   // 作品を消すと、版も読めなくなる

@@ -23,7 +23,7 @@ export const connection = {
   get: () => state,
   /** 要求がサーバーに届いた */
   reached: () => {
-    if (state.isOffline) change({ isOffline: false, round: state.round + 1 });
+    if (state.isOffline) change({ isOffline: false, copyAt: null, round: state.round + 1 });
   },
   lost: () => {
     change({ isOffline: true });

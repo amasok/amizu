@@ -30,6 +30,9 @@ const openPattern = async (page: Page, name: string) => {
   await link(page, '編み図').click();
 };
 
+// 裏で控えを残す読み込みが、終わるときに途中でも、テストの失敗にしない
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 test('表 → 記号図 → 段を選ぶ → 印刷する内容を選ぶ → 印刷', async ({ page }) => {
   const errors: string[] = [];
   await watchPrint(page);
@@ -247,7 +250,7 @@ test('前の版の画面から履歴に進んで確定しても、確定した�
   await link(page, '版 1').click();
   await button(page, '版 2 を確定する').click();
   await button(page, '確定する').click();
-  await expect(page.getByRole('status').first()).toHaveText('版 2 を確定しました');
+  await expect(page.getByRole('status').filter({ hasText: '版 2 を確定しました' })).toBeVisible();
   await expect(page).toHaveURL(/\/pattern$/);
 
   // 確定した後の画面からも印刷できる

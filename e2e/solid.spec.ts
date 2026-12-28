@@ -24,6 +24,9 @@ const changesPicture = async (page: Page, act: () => Promise<void>) => {
   await expect.poll(async () => (await canvas(page).screenshot()).equals(before)).toBe(false);
 };
 
+// 裏で控えを残す読み込みが、終わるときに途中でも、テストの失敗にしない
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 test('3D を開く → 見せ方を替える → 部品を選ぶ → 写真と見比べる → 確定', async ({ page }) => {
   const problems: string[] = [];
   const loaded: string[] = [];
@@ -104,7 +107,7 @@ test('3D を開く → 見せ方を替える → 部品を選ぶ → 写真と�
   await button(page, 'これで確定').click();
   await expect(page.locator('.confirm-title img.portrait')).toBeVisible();
   await button(page, '確定する').click();
-  await expect(page.getByRole('status').first()).toHaveText('版 2 を確定しました');
+  await expect(page.getByRole('status').filter({ hasText: '版 2 を確定しました' })).toBeVisible();
   await expect(page).toHaveURL(/\/pattern$/);
   // 確定した後に戻っても、もう一度は確定させない
   await page.goto(page.url().replace(/pattern$/, 'compare'));

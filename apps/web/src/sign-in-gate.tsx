@@ -156,7 +156,7 @@ function SignedIn(props: {
     <SignInContext
       value={{
         logout: async () => {
-          await logout();
+          await logout(tellLogout);
           tellLogout();
           // 途中の操作も残さないように、画面ごと読み込み直す
           window.location.replace('/');

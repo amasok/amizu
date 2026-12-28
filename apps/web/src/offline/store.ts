@@ -68,7 +68,7 @@ interface Entry {
   key: string;
   workId: string;
   bytes: number;
-  /** 作品の行だけに入る。大きいほど新しい */
+  /** 作品の行と、作品より先に残した見本の写真に入る。大きいほど新しい */
   rank?: number;
 }
 
@@ -86,6 +86,9 @@ export const isCurrent = (summary: WorkSummary, work: Work): boolean =>
   summary.status === work.status &&
   summary.visibility === work.visibility &&
   summary.cover === (work.photos[0]?.id ?? null);
+
+const isOlder = (one: Work, other: Work) =>
+  one.version < other.version || (one.version === other.version && one.updatedAt < other.updatedAt);
 
 /** 作品から作る、一覧の行。サーバーが返すものと同じにする */
 const summaryOf = (work: Work): WorkSummary => ({
@@ -163,11 +166,16 @@ const remove = async ({ items, entries }: Stores, gone: readonly Entry[]): Promi
 const bytesOf = (entries: readonly Entry[]) => entries.reduce((sum, { bytes }) => sum + bytes, 0);
 /** `workId` の作品より古い作品の ID。古い順。@param rank その作品の控えが、まだないときの新しさ */
 function olderThan(all: readonly Entry[], workId: string, rank = Infinity): string[] {
-  const own = all.find(({ key }) => key === workKey(workId))?.rank ?? rank;
-  return all
-    .filter((entry) => entry.workId !== workId && entry.rank !== undefined && entry.rank < own)
-    .toSorted((a, b) => (a.rank ?? 0) - (b.rank ?? 0))
-    .map((entry) => entry.workId);
+  const ranks = new Map<string, number>();
+  for (const entry of all) {
+    const isWork = entry.key === workKey(entry.workId);
+    if (isWork || !ranks.has(entry.workId)) ranks.set(entry.workId, entry.rank ?? 0);
+  }
+  const own = ranks.get(workId) ?? rank;
+  return [...ranks]
+    .filter(([id, one]) => id !== workId && one < own)
+    .toSorted(([, a], [, b]) => a - b)
+    .map(([id]) => id);
 }
 
 export interface StoreOptions {
@@ -327,9 +335,9 @@ export function createStore({
       });
       mark.set(false);
     } catch {
-      if (mark.set(true)) return;
+      mark.set(true);
       try {
-        // 印も付けられない端末では、丸ごと消すことを頼む
+        // 開けないので、丸ごと消すことも頼む
         indexedDB.deleteDatabase(DATABASE);
       } catch {
         // IndexedDB のない端末には、控えもない
@@ -494,6 +502,8 @@ export function createStore({
     saveWork: (hold: Hold, work: Work, viewed: boolean): Promise<boolean> =>
       save(hold, work.id, async (stores) => {
         const before = await readWork(stores.items, work.id);
+        // 別のタブで直した後に、直す前の応答が遅れて届いた
+        if (before && isOlder(work, before.work)) return true;
         const kept = work.photos.map(({ id }) => photoKey(work.id, id));
         await prune(stores, work.id, 'photo/', kept);
         // 圏外の一覧にも、読んだばかりの名前と見本を出す。登録したばかりの作品も入れる
@@ -551,12 +561,18 @@ export function createStore({
         return found instanceof Blob && found.size > 0 ? found : null;
       }),
 
-    /** 作品の控えに載っている写真だけを残す */
+    /** 作品の控えに載っている写真を残す。作品をまだ残していなければ、一覧の見本だけを残す */
     savePhoto: (hold: Hold, workId: string, id: string, photo: Blob): Promise<boolean> =>
       save(hold, workId, async (stores) => {
         const item = await readWork(stores.items, workId);
-        if (!item?.work.photos.some((one) => one.id === id)) return false;
-        return write(stores, { key: photoKey(workId, id), workId, bytes: photo.size }, photo);
+        const entry = { key: photoKey(workId, id), workId, bytes: photo.size };
+        if (item) {
+          return item.work.photos.some((one) => one.id === id) && write(stores, entry, photo);
+        }
+        const list = await readList(stores.items);
+        const summary = list?.value.find((one) => one.id === workId);
+        if (summary?.cover !== id) return false;
+        return write(stores, { ...entry, rank: summary.updatedAt }, photo);
       }),
 
     /** 見えなくなった作品を消す */

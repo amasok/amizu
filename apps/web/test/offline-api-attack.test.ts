@@ -271,15 +271,172 @@ describe('別のタブで人が替わった', () => {
     expect((await taro.store.list(taro.hold))?.value.map(({ id }) => id)).toEqual(['cat']);
   });
 
-  it.each([
-    ['unauthorized', 401],
-    ['other_user', 409],
-  ])('前の人の要求が %s でも、次の人の控えは消さない', async (error, status) => {
+  it('前の人の要求が other_user でも、次の人の控えは消さない', async () => {
     const { api, fake } = await signedIn();
     const taro = await taroTakesOver();
-    fake.routes['GET /works/bear'] = failure(error, status);
-    await expect(api.getWork('bear')).rejects.toMatchObject({ code: error });
+    fake.routes['GET /works/bear'] = failure('other_user', 409);
+    await expect(api.getWork('bear')).rejects.toMatchObject({ code: 'other_user' });
     expect(fake.calls[0]?.headers).toMatchObject({ 'Amizu-User': 'hana' });
     expect((await taro.store.work(taro.hold, 'cat'))?.value.name).toBe('太郎のねこ');
+  });
+
+  it('unauthorized なら、だれのログインも残っていないので、次の人の控えも消す', async () => {
+    const { api, fake } = await signedIn();
+    await taroTakesOver();
+    fake.routes['GET /works/bear'] = failure('unauthorized', 401);
+    await expect(api.getWork('bear')).rejects.toMatchObject({ code: 'unauthorized' });
+    expect(await everything()).not.toMatch(/太郎|taro/);
+  });
+});
+
+describe('同じ人が、別のタブでログインし直した', () => {
+  async function signInAgain() {
+    const store = createStore();
+    await store.clear();
+    const hold = await store.enter(HANA, (await store.epoch()) ?? '');
+    if (!hold) throw new Error('控えを使えない');
+    await store.saveList(hold, [summary(bear)]);
+    await store.saveWork(hold, bear, false);
+    return { store, hold };
+  }
+
+  it('前からのタブも、新しい控えを読み書きできる', async () => {
+    const { api, fake } = await signedIn();
+    await signInAgain();
+    fake.routes['GET /works/bear'] = () => json({ ...bear, name: '新しいくま', updatedAt: 2 });
+    await api.getWork('bear');
+    await vi.waitFor(async () => {
+      expect(await everything()).toContain('新しいくま');
+    });
+    fake.goOffline();
+    expect((await api.getWork('bear')).name).toBe('新しいくま');
+  });
+
+  it('前からのタブが 401 を受けたら、新しい控えも消す', async () => {
+    const { api, fake } = await signedIn();
+    await signInAgain();
+    fake.routes['GET /works/bear'] = failure('unauthorized', 401);
+    await expect(api.getWork('bear')).rejects.toMatchObject({ code: 'unauthorized' });
+    await hasNothing();
+  });
+
+  it('ログインし直す前に送った要求の 401 では、新しい控えを消さない', async () => {
+    const { api, fake } = await signedIn();
+    const slow = fake.hold('GET /works/bear');
+    const reading = api.getWork('bear');
+    await slow.arrived;
+    const again = await signInAgain();
+    slow.answer(failure('unauthorized', 401)());
+    await expect(reading).rejects.toMatchObject({ code: 'unauthorized' });
+    expect(await again.store.work(again.hold, 'bear')).not.toBeNull();
+  });
+});
+
+describe('読み込みと変更が重なったとき', () => {
+  const edited = { ...bear, name: '直したくま', version: 2, updatedAt: 2 };
+  const saved = () =>
+    vi.waitFor(async () => {
+      expect(await everything()).toContain('直したくま');
+    });
+
+  it('遅い読み込みが直した後に届いても、古い内容に戻らない', async () => {
+    const { api, connection, fake } = await signedIn();
+    const slow = fake.hold('GET /works/bear');
+    const reading = api.getWork('bear');
+    await slow.arrived;
+    await vi.advanceTimersByTimeAsync(5_000);
+    await reading;
+    fake.routes['PUT /works/bear'] = () => json(edited);
+    await api.updateWork('bear', {} as never);
+    await saved();
+    const { round } = connection.get();
+    slow.answer(json(bear));
+    await vi.waitFor(() => {
+      expect(connection.get().round).toBe(round + 1);
+    });
+    fake.routes['GET /works/bear'] = () => json(edited);
+    expect((await api.getWork('bear')).name).toBe('直したくま');
+    expect(await everything()).toContain('直したくま');
+  });
+
+  it('裏の読み込みが直した後に届いたら、残さずに次の回に回す', async () => {
+    const { api, fake } = await signedIn();
+    const slow = fake.hold('GET /works/bear');
+    const reading = api.background.work('bear');
+    await slow.arrived;
+    fake.routes['PUT /works/bear'] = () => json(edited);
+    await api.updateWork('bear', {} as never);
+    slow.answer(json(bear));
+    await expect(reading).rejects.toMatchObject({ code: 'conflict' });
+  });
+
+  it('別のタブが直した後に、直す前の作品を残そうとしても、古い内容に戻らない', async () => {
+    const { api } = await signedIn();
+    const hold = await api.currentHold();
+    if (!hold) throw new Error('控えを使えない');
+    await api.store.saveWork(hold, edited, true);
+    expect(await createStore().saveWork(hold, bear, false)).toBe(true);
+    expect((await api.store.work(hold, 'bear'))?.value.name).toBe('直したくま');
+    expect((await api.store.list(hold))?.value[0]?.name).toBe('直したくま');
+  });
+
+  it('控えを見せた後に 404 が届いたら、控えから消す', async () => {
+    const { api, fake } = await signedIn();
+    const slow = fake.hold('GET /works/bear');
+    const reading = api.getWork('bear');
+    await slow.arrived;
+    await vi.advanceTimersByTimeAsync(5_000);
+    await reading;
+    slow.answer(failure('not_found', 404)());
+    await vi.waitFor(async () => {
+      expect(await everything()).not.toContain('work/bear');
+    });
+  });
+
+  it('遅れて届いた一覧を、登録の後には使わない', async () => {
+    const { api, connection, fake } = await signedIn();
+    const slow = fake.hold('GET /works');
+    const reading = api.listWorks();
+    await slow.arrived;
+    await vi.advanceTimersByTimeAsync(5_000);
+    await reading;
+    const { round } = connection.get();
+    slow.answer(json({ works: [summary(bear)] }));
+    await vi.waitFor(() => {
+      expect(connection.get().round).toBe(round + 1);
+    });
+    const cat = work('cat', { updatedAt: 5 });
+    fake.routes['POST /works'] = () => json(cat);
+    fake.routes['GET /works'] = () => json({ works: [summary(cat), summary(bear)] });
+    await api.createWork({} as never);
+    expect((await api.listWorks()).map(({ id }) => id)).toEqual(['cat', 'bear']);
+  });
+
+  it('いつも遅い回線でも、2 つ読む画面の読み直しは止まる', async () => {
+    const { api, connection, fake } = await signedIn();
+    const { subscribeConnection } = await import('../src/offline/connection.ts');
+    const slowly = (content: unknown) => () =>
+      new Promise<Response>((resolve) => {
+        setTimeout(() => {
+          resolve(json(content));
+        }, 6_000);
+      });
+    fake.routes['GET /works/bear'] = slowly(bear);
+    fake.routes['GET /works'] = slowly({ works: [summary(bear)] });
+    const show = () => void Promise.all([api.getWork('bear'), api.listWorks()]);
+    let { round } = connection.get();
+    const stop = subscribeConnection(() => {
+      if (connection.get().round === round) return;
+      ({ round } = connection.get());
+      show();
+    });
+    show();
+    for (let second = 0; second < 60; second += 1) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      await everything();
+    }
+    stop();
+    expect(fake.sent().toSorted()).toEqual(['GET /works', 'GET /works/bear']);
+    expect(connection.get().copyAt).toBeNull();
   });
 });

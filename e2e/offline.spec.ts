@@ -69,6 +69,9 @@ async function waitUntilKept(page: Page, photos = 0) {
 }
 const goOffline = (context: BrowserContext) => context.setOffline(true);
 
+// 裏で控えを残す読み込みが、終わるときに途中でも、テストの失敗にしない
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 test('圏外で開き直しても、見ることと印刷ができる。直す操作は押せない。つながると新しくなる', async ({
   page,
   context,
@@ -291,7 +294,22 @@ test('新しい版は、使っている間は待ち、選ぶか開き直すと�
     // 前の版のタブのために、1 つ前の部品は残す
     await expect.poll(versions).toEqual([first, 'amizu-screens-second']);
 
+    // 使わずに終わった版ではなく、開いているタブが使っている版の部品を残す
+    await update('unused');
+    await expect.poll(versions).toContain('amizu-screens-unused');
+    await expect(band(page)).toBeVisible();
     await update('third');
+    // 残し終えて、使わなかった版と入れ替わるまで待つ
+    await page.evaluate(async () => {
+      const { installing } = (await navigator.serviceWorker.getRegistration()) ?? {};
+      await new Promise<void>((resolve) => {
+        if (!installing || installing.state === 'installed') resolve();
+        installing?.addEventListener('statechange', () => {
+          resolve();
+        });
+      });
+    });
+    await expect.poll(versions).toContain('amizu-screens-third');
     await expect(band(page)).toBeVisible();
     await page.goto(server.url);
     await expect(bear(page)).toBeVisible();
@@ -310,6 +328,11 @@ test('新しい版は、使っている間は待ち、選ぶか開き直すと�
       const headers = { 'Content-Type': 'text/html; charset=utf-8' };
       const cache = await caches.open('amizu-screens-third');
       await cache.put('/', new Response('<p>壊れた画面</p>', { headers }));
+      for (const request of await cache.keys()) {
+        if (!request.url.includes('/assets/')) continue;
+        const broken = { headers: { 'Content-Type': 'text/javascript' } };
+        await cache.put(request, new Response('throw new Error("壊れた部品")', broken));
+      }
     });
     await page.goto(server.url);
     await expect(page.getByText('壊れた画面')).toBeVisible();
@@ -352,5 +375,5 @@ test('狭い画面で、立体の部品を読めなくても確定できる', as
   await expect(page.getByRole('alert')).toContainText('画面を読み込めませんでした');
   await button(page, 'これで確定').click();
   await button(page, '確定する').click();
-  await expect(page.getByRole('status').first()).toHaveText('版 2 を確定しました');
+  await expect(page.getByRole('status').filter({ hasText: '版 2 を確定しました' })).toBeVisible();
 });
