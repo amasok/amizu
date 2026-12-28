@@ -1,0 +1,115 @@
+name: Release
+
+# main に入ったら開発環境へ、vX.Y.Z のタグで本番へ出す (docs/deploy.md)。
+# push だけを受けるので、フォークからの PR では動かない
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  # 出す先と版を決める。タグは、形と、main に入ったコミットかどうかも確かめる
+  target:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      environment: ${{ steps.target.outputs.environment }}
+      host: ${{ steps.target.outputs.host }}
+      version: ${{ steps.target.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: target
+        run: tools/deploy/target.sh >> "$GITHUB_OUTPUT"
+
+  # 画面の build は依存のパッケージを多く動かすので、秘密の値を渡すジョブと分ける
+  build:
+    needs: [ci, target]
+    if: vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web
+          path: apps/web/dist
+          if-no-files-found: error
+          overwrite: true
+          # 本番の承認を待てる長さ (30 日) に合わせる
+          retention-days: 30
+
+  deploy:
+    needs: [target, build]
+    # 用意ができるまでは動かさない。Environment を作る前に true にしない (docs/deploy.md)
+    if: vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: ${{ needs.target.outputs.environment }}
+      url: https://${{ needs.target.outputs.host }}
+    concurrency:
+      group: deploy-${{ needs.target.outputs.environment }}
+      cancel-in-progress: false
+    env:
+      APP_VERSION: ${{ needs.target.outputs.version }}
+      DEPLOY_ENVIRONMENT: ${{ needs.target.outputs.environment }}
+      DEPLOY_HOST: ${{ needs.target.outputs.host }}
+      WRANGLER_SEND_METRICS: 'false'
+      # 権限のエラーのときに、アカウント名 (既定はメールアドレス入り) を公開のログに出さない
+      WRANGLER_LOG: warn
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      # Worker のパッケージと wrangler (と、それらが指すもの) だけを入れる
+      - run: npm ci --workspace @amizu/worker
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web
+          path: apps/web/dist
+      # 秘密の値は、要る手順にだけ渡す
+      - name: Write the deploy config
+        run: node tools/deploy/write-config.ts
+        env:
+          D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
+      # 新しい表は、1 つ前の版のコードでも動く形にする (docs/deploy.md)。先に流してから出す
+      - name: Migrate the database
+        working-directory: apps/worker
+        run: npx --no-install wrangler d1 migrations apply DB --remote --config wrangler.deploy.json --env "$DEPLOY_ENVIRONMENT"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # Worker の秘密の値 (secrets.required) が 1 つでも足りなければ、ここで失敗する
+      - name: Deploy
+        working-directory: apps/worker
+        run: npx --no-install wrangler deploy --config wrangler.deploy.json --env "$DEPLOY_ENVIRONMENT" --var "APP_VERSION:$APP_VERSION"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Check the deployed version
+        run: tools/deploy/check-version.sh

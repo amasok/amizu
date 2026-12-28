@@ -63,6 +63,7 @@
   "env": {
     "development": {
       "name": "amizu-dev",
+      "routes": [{ "pattern": "amizu-dev.kounoco.net", "custom_domain": true }],
       "vars": {
         "APP_ENV": "development",
         "APP_VERSION": "unknown",
@@ -79,6 +80,7 @@
       "secrets": {
         "required": ["ALLOWED_EMAILS", "LOGIN_KEY", "RESEND_API_KEY", "MAIL_FROM", "PHOTO_URL_KEY"],
       },
+      // database_id は、デプロイのときに tools/deploy/write-config.ts が足す
       "d1_databases": [
         { "binding": "DB", "database_name": "amizu-dev", "migrations_dir": "migrations" },
       ],
@@ -103,6 +105,7 @@
     },
     "production": {
       "name": "amizu",
+      "routes": [{ "pattern": "amizu.kounoco.net", "custom_domain": true }],
       "vars": {
         "APP_ENV": "production",
         "APP_VERSION": "unknown",

@@ -1,10 +1,14 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { unstable_readConfig as readConfig } from 'wrangler';
 import { mailDestination } from '../apps/worker/src/auth/mailer.ts';
+import { parseJsonc, type WranglerConfig } from './deploy/config.ts';
 
 const config = fileURLToPath(new URL('../apps/worker/wrangler.jsonc', import.meta.url));
 const local = readConfig({ config });
+/** wrangler が既定の値を補う前の、書いてあるとおりの設定 */
+const raw = parseJsonc(readFileSync(config, 'utf8')) as WranglerConfig;
 const environments = local.definedEnvironments ?? [];
 const read = (env?: string) => (env === undefined ? local : readConfig({ config, env }));
 const textOf = (env: string, name: string) => {
@@ -37,7 +41,7 @@ describe('デプロイ用の設定', () => {
     // 鍵がなくても、受け皿には向かわずに断る
     expect(() => mailDestination(settings, localhost)).toThrow();
     // 手元だけの架空の値を引き継がない
-    for (const name of ['ALLOWED_EMAILS', 'LOGIN_KEY', 'RESEND_API_KEY', 'MAIL_FROM']) {
+    for (const name of read(env).secrets?.required ?? []) {
       expect(vars).not.toHaveProperty(name);
     }
   });
@@ -73,9 +77,16 @@ describe('デプロイ用の設定', () => {
     ]);
   });
 
-  it.each([undefined, ...environments])('決めていない入口がない (%s)', (env) => {
+  it.each([
+    [undefined, undefined],
+    ['development', [{ pattern: 'amizu-dev.kounoco.net', custom_domain: true }]],
+    ['production', [{ pattern: 'amizu.kounoco.net', custom_domain: true }]],
+  ])('決めたドメインのほかに、入口がない (%s)', (env, domains) => {
     const { workers_dev, preview_urls, routes } = read(env);
-    expect([workers_dev, preview_urls, routes]).toEqual([false, false, undefined]);
+    expect([workers_dev, preview_urls, routes]).toEqual([false, false, domains]);
+    // パスキーは、開くドメインだけで使える
+    const origins = (domains ?? []).map(({ pattern }) => `https://${pattern}`);
+    if (env !== undefined) expect([textOf(env, 'PASSKEY_ORIGINS')]).toEqual(origins);
   });
 
   it('全部の環境を合わせても、1 日に書く行と、写真の合計が枠に収まる', () => {
@@ -94,8 +105,34 @@ describe('デプロイ用の設定', () => {
     expect(new Set(ids).size).toBe(9);
   });
 
-  it('写真の置き場所を、環境の間で分けている', () => {
-    const buckets = [undefined, ...environments].map((env) => read(env).r2_buckets[0]?.bucket_name);
-    expect(new Set(buckets).size).toBe(3);
+  // 名前のほかに何か付けたら (本物につなぐ remote、公開など)、ここで気づく
+  it.each([
+    ['amizu-local', undefined, 'amizu-local', 'amizu-photos-local'],
+    ['amizu-dev', 'development', 'amizu-dev', 'amizu-photos-dev'],
+    ['amizu', 'production', 'amizu', 'amizu-photos'],
+  ])('%s の D1 と R2 は、その環境のものだけ', (name, env, database, bucket) => {
+    const settings = env === undefined ? raw : raw.env?.[env];
+    expect(settings).toMatchObject({
+      name,
+      d1_databases: [{ binding: 'DB', database_name: database, migrations_dir: 'migrations' }],
+      r2_buckets: [{ binding: 'PHOTOS', bucket_name: bucket }],
+    });
+    expect(JSON.stringify([settings?.d1_databases, settings?.r2_buckets])).not.toMatch(
+      /database_id|preview|remote|jurisdiction/,
+    );
+  });
+
+  it('知らない設定を足していない', () => {
+    // 足すときは、有料になりうるか (docs/design.md の「料金の守り」) を確かめてから、ここに足す
+    const bindings = ['vars', 'd1_databases', 'r2_buckets', 'ratelimits'];
+    const top = ['$schema', 'name', 'main', 'compatibility_date', 'workers_dev', 'preview_urls'];
+    expect(Object.keys(raw).toSorted()).toEqual(
+      [...top, ...bindings, 'assets', 'observability', 'env'].toSorted(),
+    );
+    for (const settings of Object.values(raw.env ?? {})) {
+      expect(Object.keys(settings).toSorted()).toEqual(
+        ['name', 'routes', 'secrets', ...bindings].toSorted(),
+      );
+    }
   });
 });

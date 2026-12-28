@@ -4,9 +4,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { count, edit, ORIGIN, outcome, Server } from './support/server.ts';
 
 describe('GET /api/health', () => {
-  it('ログインしていなくても、版を返す', async () => {
+  it('ログインしていなくても、環境の名前と版だけを返す', async () => {
     const response = await new Server({ APP_VERSION: 'v1' }).fetch('/api/health');
-    expect(healthSchema.parse(await response.json())).toEqual({ status: 'ok', version: 'v1' });
+    const health = await response.json();
+    expect(health).toEqual({ status: 'ok', version: 'v1', environment: 'production' });
+    expect(healthSchema.safeParse(health).success).toBe(true);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(response.headers.get('x-content-type-options')).toBe('nosniff');
   });
