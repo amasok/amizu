@@ -2,15 +2,8 @@ import { startPlaces, tallyOps } from './count.ts';
 import { collectIssues, type Collector, type PatternIssue } from './issues.ts';
 import { PATTERN_LIMITS as LIMITS } from './limits.ts';
 import { countPieces, countPlaced, findCycles } from './placements.ts';
-import {
-  patternSchema,
-  type Op,
-  type Part,
-  type Pattern,
-  type PatternData,
-  type Placement,
-} from './schema.ts';
-import { addShapeIssues } from './shape.ts';
+import { readPattern } from './read-pattern.ts';
+import { type Op, type Part, type Pattern, type PatternData, type Placement } from './schema.ts';
 
 export type ParseResult =
   | { ok: true; pattern: Pattern }
@@ -64,7 +57,8 @@ const MESSAGES = {
  * どんな値を渡しても例外を投げない。返す `pattern` は、省いた欄を埋めた写し
  */
 export const parsePattern = (input: unknown): ParseResult => {
-  const { add, result } = collectIssues();
+  const collector = collectIssues();
+  const { add, result } = collector;
   const failed = (): ParseResult => ({ ok: false, ...result() });
   const reject = (code: keyof typeof MESSAGES, actual: number | null = null) => {
     const expected = { not_json: null, too_large: LIMITS.bytes, too_deep: MAX_DEPTH }[code];
@@ -84,12 +78,8 @@ export const parsePattern = (input: unknown): ParseResult => {
     return reject('not_json');
   }
 
-  const shaped = patternSchema.safeParse(value);
-  if (!shaped.success) {
-    addShapeIssues(add, value, shaped.error.issues);
-    return failed();
-  }
-  const data = shaped.data;
+  const data = readPattern(collector, value);
+  if (data === null) return failed();
   // 省いた欄を埋めると大きくなる。保存した編み図を読み直しても通るように、もう一度測る
   const bytes = utf8Length(JSON.stringify(data));
   if (bytes > LIMITS.bytes) return reject('too_large', bytes);
@@ -131,7 +121,7 @@ const checkRounds = (add: Collector['add'], data: PatternData, part: Part, index
   part.rounds.forEach((round, at) => {
     const base = ['parts', index, 'rounds', at];
     const where = { part: part.id, round: at + 1 };
-    const inRing = at === 0 && part.start.type === 'ring';
+    const inRing = at === 0 && part.start.type !== 'chain';
 
     const checkYarn = (yarn: string | undefined, path: (string | number)[]) => {
       if (yarn === undefined || yarns.has(yarn) || missing.has(yarn)) return;

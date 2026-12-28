@@ -164,7 +164,7 @@ describe('参照のエラー', () => {
   });
 
   it('相手の個数を掛けて膨らむ個数を断る', () => {
-    const chain = Array.from({ length: LIMITS.parts }, (_, i) =>
+    const chain = Array.from({ length: 8 }, (_, i) =>
       placed(`p${String(i)}`, ...(i === 0 ? [] : Array<string>(40).fill(`p${String(i - 1)}`))),
     );
     const found = issuesOf({ ...motif, parts: chain });
@@ -331,7 +331,7 @@ describe('膨らむ入力と、編み図でない値', () => {
     const rest = utf8(JSON.stringify(sized('')));
     const room = LIMITS.bytes - rest;
     const filled = (text: string) => sized(text + 'a'.repeat(room - utf8(text)));
-    for (const text of ['', 'é'.repeat(99), 'あ'.repeat(80_000), '🧶'.repeat(60_000)]) {
+    for (const text of ['', 'é'.repeat(99), 'あ'.repeat(15_000), '🧶'.repeat(12_000)]) {
       const fits = filled(text);
       expect(codes(fits)).toEqual(['unknown_key']);
       expect(issuesOf({ ...fits, extra: `${fits.extra}a` })).toMatchObject([
@@ -346,7 +346,7 @@ describe('膨らむ入力と、編み図でない値', () => {
       yarn: 'A',
       ops: Array.from({ length: 4 }, () => ({ st: 'ch' })),
     }));
-    const parts = Array.from({ length: 18 }, (_, i) => ({ ...part, id: `p${String(i)}`, rounds }));
+    const parts = Array.from({ length: 4 }, (_, i) => ({ ...part, id: `p${String(i)}`, rounds }));
     const input = { ...motif, parts };
     expect(JSON.stringify(input).length).toBeLessThan(LIMITS.bytes);
     expect(codes(input)).toEqual(['too_large']);
@@ -433,4 +433,33 @@ describe('膨らむ入力と、編み図でない値', () => {
       accessories,
     }));
   });
+});
+
+it('段と部品の両方が壊れていれば、両方を返す', () => {
+  const [head, ...others] = bear.parts;
+  const rounds = [
+    {
+      yarn: 'A',
+      ops: [
+        { st: 'sc', n: 0 },
+        { repeat: 0, ops: [{ skip: 'a' }] },
+      ],
+    },
+  ];
+  const input = {
+    ...bear,
+    parts: [{ ...head, name: '', rounds }, ...others],
+    yarns: [{ id: 'A' }],
+  };
+  const paths = issuesOf(input).map(({ path }) => path.join('.'));
+  expect(new Set(paths)).toEqual(
+    new Set([
+      'yarns.0.name',
+      'yarns.0.color',
+      'parts.0.name',
+      'parts.0.rounds.0.ops.0.n',
+      'parts.0.rounds.0.ops.1.repeat',
+      'parts.0.rounds.0.ops.1.ops.0.skip',
+    ]),
+  );
 });

@@ -1,4 +1,4 @@
-import type { Part } from './schema.ts';
+import type { Part, Pattern, Placement } from './schema.ts';
 
 type Placed = Pick<Part, 'id' | 'placements'>;
 
@@ -57,3 +57,42 @@ export const countPlaced = (
   placements: readonly { to: string }[],
   pieces: ReadonlyMap<string, number>,
 ): number => placements.reduce((sum, { to }) => sum + (pieces.get(to) ?? 0), 0);
+
+const turn = (angle: number) =>
+  angle === 0
+    ? '正面'
+    : Math.abs(angle) === 180
+      ? '背面'
+      : `${angle > 0 ? '右' : '左'} ${String(Math.abs(angle))} 度`;
+const tiltText = (tilt: number) => (tilt === 0 ? '' : `、傾き ${String(tilt)} 度`);
+
+/** 付ける所を、相手と段ごとに 1 つの文にする。例「頭の 9 段目、左右 22 度」 */
+export const describePlacements = (
+  pattern: Pattern,
+  placements: readonly Placement[],
+): string[] => {
+  const names = new Map(pattern.parts.map(({ id, name }) => [id, name]));
+  const groups = Map.groupBy(placements, ({ to, round, note }) =>
+    JSON.stringify([to, round, note]),
+  );
+  return [...groups.values()].flatMap((group) => {
+    const [first] = group;
+    if (first === undefined) return [];
+    const { to, round, note } = first;
+    const rest = [...group];
+    const turns: string[] = [];
+    for (let one = rest.shift(); one !== undefined; one = rest.shift()) {
+      const { angle, tilt } = one;
+      // 正面と背面には、左右の相手がない
+      const paired = angle !== 0 && Math.abs(angle) !== 180;
+      const pair = paired
+        ? rest.findIndex((other) => other.angle === -angle && other.tilt === tilt)
+        : -1;
+      if (pair >= 0) rest.splice(pair, 1);
+      const at = pair >= 0 ? `左右 ${String(Math.abs(angle))} 度` : turn(angle);
+      turns.push(at + tiltText(tilt));
+    }
+    const where = `${names.get(to) ?? to}の ${String(round)} 段目、${turns.join('・')}`;
+    return note === '' ? where : `${where}（${note}）`;
+  });
+};

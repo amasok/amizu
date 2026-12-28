@@ -15,6 +15,9 @@ export const STITCH_NAMES: Record<StitchKind | 'inc' | 'dec', string> = {
   dec: '減らし目',
 };
 
+/** 記号の種類。`inc` と `dec` は、細編みの増し目と減らし目 */
+export type Mark = keyof typeof STITCH_NAMES;
+
 export type YarnChange = {
   /** `round`: 段の変わり目。`stitch`: 段の途中 */
   at: 'round' | 'stitch';
@@ -30,10 +33,12 @@ export type DescribedRound = {
   round: number;
   /** できる目 */
   stitches: number;
-  /** 前の段 (1 段目は、作り目から拾う数) からの増減。わから始めた 1 段目は null */
+  /** 前の段 (1 段目は、作り目から拾う数) からの増減。わか、輪にした鎖に編み入れる 1 段目は null */
   change: number | null;
   /** 編み方。例「（細編み 1、増し目 1）×6」 */
   text: string;
+  /** 段を代表する記号。増し目・減らし目があればそれを、なければ初めの目 (鎖編みは後回し) */
+  mark: Mark;
   /** 段の既定の糸の ID */
   yarn: string;
   /** 初めの `PATTERN_LIMITS.yarnChanges` 回まで */
@@ -74,8 +79,22 @@ const describeOps = (ops: readonly Op[], roundYarn: string, nameOf: NameOf): str
 const isShort = (op: Op): op is Extract<Op, { st: 'inc' } | { st: 'dec' }> =>
   'st' in op && (op.st === 'inc' || op.st === 'dec');
 
+const marksOf = (ops: readonly Op[]): Mark[] =>
+  ops.flatMap((op) => {
+    if ('repeat' in op) return marksOf(op.ops);
+    if ('same' in op) return op.same.map(({ st }) => st);
+    if ('skip' in op) return [];
+    return 'together' in op && op.st === 'sc' ? 'dec' : op.st;
+  });
+const markOf = (ops: readonly Op[]): Mark => {
+  const marks = marksOf(ops);
+  const special = marks.find((mark) => mark === 'inc' || mark === 'dec');
+  return special ?? marks.find((mark) => mark !== 'ch') ?? 'ch';
+};
+
 const startText = ({ start, mode }: Part) => {
   if (start.type === 'ring') return 'わの中に';
+  if (start.type === 'chain-ring') return `鎖 ${String(start.count)} 目を輪にして、その中に`;
   return `鎖 ${String(start.count)} 目の作り目${mode === 'flat' ? '' : 'の両側'}に、`;
 };
 
@@ -121,9 +140,35 @@ export const describePart = (pattern: Pattern, partId: string): DescribedRound[]
       stitches: makes,
       change,
       text: `${index === 0 ? startText(part) : ''}${describeOps(ops, yarn, nameOf)}`,
+      mark: markOf(ops),
       yarn,
       yarnChanges,
       moreYarnChanges,
     };
   });
+};
+
+export type RoundGroup = DescribedRound & {
+  /** この段まで同じ。1 段だけなら `round` と同じ */
+  last: number;
+};
+
+/** 同じ編み方が続く段を 1 つにまとめる。色替えのある段は、前の段とまとめない */
+export const groupRounds = (rounds: readonly DescribedRound[]): RoundGroup[] => {
+  const groups: RoundGroup[] = [];
+  for (const round of rounds) {
+    const group = groups.at(-1);
+    const { text, stitches, yarn, yarnChanges } = round;
+    if (
+      group?.text === text &&
+      group.stitches === stitches &&
+      group.yarn === yarn &&
+      yarnChanges.length === 0
+    ) {
+      group.last = round.round;
+    } else {
+      groups.push({ ...round, last: round.round });
+    }
+  }
+  return groups;
 };

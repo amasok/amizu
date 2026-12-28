@@ -6,7 +6,7 @@ export type ExpandedStitch = {
   yarn: string;
   /**
    * 編み入れる目。前の段の `stitches` の番号 (0 から)。1 段目は `start.places` の番号。
-   * 鎖編みと、わに編み入れる目は空。2 つ以上なら、まとめて 1 目にする (減らし目)。
+   * 鎖編みと、わ (か、輪にした鎖) に編み入れる目は空。2 つ以上なら、まとめて 1 目にする (減らし目)。
    * 続く目と同じ番号なら、1 つの目に編み入れる (増し目)
    */
   into: number[];
@@ -24,6 +24,8 @@ export type ExpandedPart = {
   mode: Part['mode'];
   start:
     | { type: 'ring' }
+    /** 鎖を輪にしたもの。目は輪の中に編み入れるので、拾う場所はない */
+    | { type: 'chain-ring'; count: number }
     /** `places` は拾う場所ごとの鎖の番号 (0 から、編んだ順)。輪に編むときは、両側を回るので 2 回ずつ出る */
     | { type: 'chain'; count: number; places: number[] };
   rounds: ExpandedRound[];
@@ -68,7 +70,7 @@ const expandOps = (
 };
 
 const expandStart = ({ start, mode }: Part): ExpandedPart['start'] => {
-  if (start.type === 'ring') return { type: 'ring' };
+  if (start.type !== 'chain') return { ...start };
   const { count } = start;
   const chain = Array.from({ length: count }, (_, i) => i);
   // 輪に編むときは、最後の鎖から最初の鎖へ進み、反対側を通って戻る
@@ -85,7 +87,7 @@ export const expandPart = (pattern: Pattern, partId: string): ExpandedPart | nul
   if (part === undefined) return null;
   const start = expandStart(part);
   const flat = part.mode === 'flat';
-  let previous = start.type === 'ring' ? null : start.places.length;
+  let previous = start.type === 'chain' ? start.places.length : null;
   const rounds = part.rounds.map(({ yarn, ops }, index): ExpandedRound => {
     const available = previous;
     let next = 0;
