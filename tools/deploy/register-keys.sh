@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# デプロイに要る 2 つのキーを受け取り、確かめてから登録する (macOS 用。docs/deploy.md)。
+# デプロイに要る Resend のキーを受け取り、Cloudflare のトークンを作って、両方を登録する
+# (macOS 用。docs/deploy.md)。
 #   CLOUDFLARE_ACCOUNT_ID=<アカウント ID> tools/deploy/register-keys.sh development
 # キーは画面にもファイルにも出さず、コマンドの引数にも渡さない (ps に出るため)
 set -euo pipefail
@@ -19,7 +20,7 @@ mail_domain=mail.kounoco.net
 api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"
 cd "$(dirname "$0")/../.."
 
-for command in gh jq curl osascript; do
+for command in gh jq curl npx osascript; do
   command -v "$command" > /dev/null || { echo "$command がありません" >&2; exit 1; }
 done
 gh auth status > /dev/null 2>&1 || { echo "先に gh auth login をしてください" >&2; exit 1; }
@@ -42,38 +43,11 @@ cloudflare() {
 
 succeeded() { jq --exit-status '.success == true' > /dev/null 2>&1; }
 
-# 順に、Individual Workers Editor・D1 Write・Workers Routes Write
-permissions=$(jq --null-input --raw-output '[
-  { key: "7e79ec33834341f28dd431ab73884400", type: "edit" },
-  { key: "09b2857d1c31407795e75e3fed8617a1", type: "edit" },
-  { key: "28f4b596e7d643029c524985477ae49a", type: "edit" }
-] | tojson | @uri')
-
-echo "1/2 Cloudflare のトークン"
-open "https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=$permissions&name=$worker"
-note=
-while true; do
-  token=$(ask "${note}【1/2】開いた Cloudflare の画面で、次の 3 つになっているか見てから作り、出てきたトークンを貼り付けてください。
-
-・Worker は「${worker}」だけ: Individual Workers の Editor
-・アカウント全体: D1 の Edit
-・ドメインは「${zone}」だけ: Workers Routes の Edit")
-  if [[ -n $token ]] \
-    && cloudflare "$api/workers/scripts/$worker/secrets" | succeeded \
-    && cloudflare "$api/d1/database?per_page=1" | succeeded; then
-    break
-  fi
-  note="このトークンでは $worker か D1 を使えませんでした。権限と、貼り付けた値を見直してください。
-
-"
-done
-printf %s "$token" | gh secret set CLOUDFLARE_API_TOKEN --env "$environment"
-
-echo "2/2 Resend のキー"
+echo "1/2 Resend のキー"
 open https://resend.com/api-keys
 note=
 while true; do
-  key=$(ask "${note}【2/2】開いた Resend の画面で「Create API Key」を押し、次のように作って、出てきたキーを貼り付けてください。
+  key=$(ask "${note}開いた Resend の画面で「Create API Key」を押し、次のように作って、出てきたキーを貼り付けてください。
 
 ・Name: $worker
 ・Permission: Sending access
@@ -83,6 +57,50 @@ while true; do
 
 "
 done
+
+echo "2/2 Cloudflare のトークン (ブラウザが開いたら、許可してください)"
+# 普段のログインと混ぜない。要る権限だけを求め、終わったら消す
+profile=amizu-deploy-keys
+cf() { npx --yes cf@1.4.0 "$@"; }
+trap 'cf auth delete "$profile" < /dev/null > /dev/null 2>&1 || true' EXIT
+cf auth create "$profile" --no-device --scopes account:read zone:read account_api_tokens:create \
+  d1:write workers:write workers_scripts:write workers_routes:write
+
+# API の封筒 (result) が付いていても、いなくても読む
+worker_id=$(cf workers get "$worker" --profile "$profile" \
+  | jq --exit-status --raw-output '(.result? // .) | .id')
+zone_id=$(cf zones list --name "$zone" --profile "$profile" \
+  | jq --exit-status --raw-output 'if type == "array" then . else .result end | .[0].id')
+
+# 順に、Individual Workers Editor (この Worker だけ)・D1 Write・Workers Routes Write (このドメインだけ)
+body=$(jq --null-input --arg name "$worker" --arg worker "$worker_id" --arg zone "$zone_id" \
+  --arg account "com.cloudflare.api.account.$CLOUDFLARE_ACCOUNT_ID" '
+  def allow($group; $resources):
+    { effect: "allow", permission_groups: [{ id: $group }], resources: $resources };
+  { name: $name, policies: [
+    allow("7e79ec33834341f28dd431ab73884400";
+      { ($account): { "com.cloudflare.edge.worker.script.\($worker)": "*" } }),
+    allow("09b2857d1c31407795e75e3fed8617a1"; { ($account): "*" }),
+    allow("28f4b596e7d643029c524985477ae49a"; { "com.cloudflare.api.account.zone.\($zone)": "*" })
+  ] }')
+token=$(cf accounts tokens create --profile "$profile" --body "$body" \
+  | jq --exit-status --raw-output '(.result? // .) | .value')
+
+# 作ったばかりのトークンは、使えるまで少しかかることがある
+ready=
+for _ in {1..10}; do
+  if cloudflare "$api/workers/scripts/$worker/secrets" | succeeded \
+    && cloudflare "$api/d1/database?per_page=1" | succeeded; then
+    ready=1
+    break
+  fi
+  sleep 3
+done
+if [[ -z $ready ]]; then
+  echo "作ったトークンで $worker か D1 を使えません。Cloudflare の画面で、トークン $worker を消してください" >&2
+  exit 1
+fi
+
 if ! printf %s "$key" \
   | jq --raw-input --slurp '{ name: "RESEND_API_KEY", text: ., type: "secret_text" }' \
   | cloudflare --request PUT --header 'Content-Type: application/json' --data-binary @- \
@@ -91,5 +109,7 @@ if ! printf %s "$key" \
   echo "Resend のキーを $worker に登録できませんでした" >&2
   exit 1
 fi
+
+printf %s "$token" | gh secret set CLOUDFLARE_API_TOKEN --env "$environment"
 
 echo "2 つとも登録しました (${environment})"

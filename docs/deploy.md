@@ -16,7 +16,7 @@
 
 ## 初めて公開するとき
 
-macOS なら、4 のトークンと 3 の `RESEND_API_KEY` は、まとめて次で済む (3 のほかの値は先に置く)。要る画面を開き、貼り付けた値を確かめてから登録する。
+macOS なら、4 のトークンと 3 の `RESEND_API_KEY` は、まとめて次で済む (3 のほかの値は先に置く)。手で行うのは、Resend のキーを作って貼り付けることと、ブラウザで Cloudflare への操作を許可することだけ。トークンは公式の `cf` で作る。
 
 ```sh
 CLOUDFLARE_ACCOUNT_ID=<アカウント ID> tools/deploy/register-keys.sh development
