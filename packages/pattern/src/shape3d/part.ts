@@ -1,5 +1,5 @@
 import { expandPart, findPart, type ExpandedStitch } from '../expand.ts';
-import { STITCHES, type Part, type Pattern } from '../schema.ts';
+import { STITCHES, type Op, type Part, type Pattern } from '../schema.ts';
 import { roundSize, solveRings, STITCH_HEIGHTS, type Gauge, type Ring } from './profile.ts';
 import { cross, scale, add, toQuaternion, type Vec3 } from './vector.ts';
 
@@ -104,15 +104,20 @@ const spotOnRows = (below: Row, above: Row, u: number, count: number): Spot => {
   };
 };
 
-const changeOf = (stitches: readonly ExpandedStitch[], index: number) => {
-  const into = stitches[index]?.into ?? [];
-  if (into.length > 1) return 2;
-  const [place] = into;
-  const shares = (other: ExpandedStitch | undefined) =>
-    other?.into.length === 1 && other.into[0] === place;
-  return place !== undefined && (shares(stitches[index - 1]) || shares(stitches[index + 1]))
-    ? 1
-    : 0;
+/** 目ごとに、1: 増し目、2: 減らし目、0: ほか。間に鎖編みを挟んでも、同じ目に編み入れたら増し目 */
+const changesOf = (stitches: readonly ExpandedStitch[]): number[] => {
+  const changes = stitches.map(({ into }): number => (into.length > 1 ? 2 : 0));
+  let before: { index: number; place: number | undefined } | null = null;
+  stitches.forEach(({ into }, index) => {
+    if (into.length === 0) return;
+    const place = into.length === 1 ? into[0] : undefined;
+    if (place !== undefined && before?.place === place) {
+      changes[before.index] = 1;
+      changes[index] = 1;
+    }
+    before = { index, place };
+  });
+  return changes;
 };
 
 type RoundStitches = readonly { stitches: readonly ExpandedStitch[] }[];
@@ -139,6 +144,7 @@ const placeStitches = (
   let next = 0;
   rounds.forEach(({ stitches }, index) => {
     const total = stitches.length;
+    const changes = changesOf(stitches);
     stitches.forEach(({ st, yarn }, i) => {
       const part = (i + 0.5) / total;
       let spot: Spot | undefined;
@@ -163,32 +169,71 @@ const placeStitches = (
       set.kinds[next] = STITCHES.indexOf(st);
       set.yarns[next] = yarnAt.get(yarn) ?? 0;
       set.rounds[next] = index + 1;
-      set.changes[next] = changeOf(stitches, i);
+      set.changes[next] = changes[i] ?? 0;
       next += 1;
     });
   });
   return set;
 };
 
+/**
+ * `ops` の中の、使う目とできる目のずれ。`drift` は、編み入れる目 (鎖編みを除く) ごとの
+ * 「前の段の何番目に編むか - この段の何番目になるか」の合計。展開せずに掛け算で数える
+ */
+type Drift = { uses: number; makes: number; anchored: number; drift: number };
+const driftOf = (op: Op): Drift => {
+  if ('repeat' in op) {
+    const once = driftOfAll(op.ops);
+    const times = op.repeat;
+    return {
+      uses: times * once.uses,
+      makes: times * once.makes,
+      anchored: times * once.anchored,
+      drift:
+        times * once.drift + (once.anchored * (once.uses - once.makes) * times * (times - 1)) / 2,
+    };
+  }
+  if ('same' in op) {
+    const total = { uses: 1, makes: 0, anchored: 0, drift: 0 };
+    for (const { st, n } of op.same) {
+      if (st !== 'ch') {
+        total.anchored += n;
+        total.drift -= n * total.makes + (n * (n - 1)) / 2;
+      }
+      total.makes += n;
+    }
+    return total;
+  }
+  if ('skip' in op) return { uses: op.skip, makes: 0, anchored: 0, drift: 0 };
+  if ('together' in op) {
+    return { uses: op.together, makes: 1, anchored: 1, drift: (op.together - 1) / 2 };
+  }
+  if (op.st === 'inc') return { uses: 1, makes: 2, anchored: 2, drift: -1 };
+  if (op.st === 'dec') return { uses: 2, makes: 1, anchored: 1, drift: 0.5 };
+  if (op.st === 'ch') return { uses: 0, makes: op.n, anchored: 0, drift: 0 };
+  return { uses: op.n, makes: op.n, anchored: op.n, drift: 0 };
+};
+const driftOfAll = (ops: readonly Op[]): Drift => {
+  const total = { uses: 0, makes: 0, anchored: 0, drift: 0 };
+  for (const op of ops) {
+    const { uses, makes, anchored, drift } = driftOf(op);
+    total.drift += drift + anchored * (total.uses - total.makes);
+    total.uses += uses;
+    total.makes += makes;
+    total.anchored += anchored;
+  }
+  return total;
+};
+
 /** 往復編みの段を、編み入れた目の上にそろえる。片側だけで増減すると、斜めの端になる */
-const alignRows = (rows: Row[], rounds: RoundStitches, stitchMm: number, chain: number) => {
-  // 作り目の鎖は、左から右へ編む
-  let below = Array.from({ length: chain }, (_, i) => (i + 0.5 - chain / 2) * stitchMm);
-  rounds.forEach(({ stitches }, index) => {
-    const row = rows[index + 1];
-    if (row === undefined) return;
-    const step = (index % 2 === 0 ? -1 : 1) * stitchMm;
-    const across = stitches.map((_, i) => (i + 0.5 - stitches.length / 2) * step);
-    let moved = 0;
-    let anchored = 0;
-    stitches.forEach(({ into }, i) => {
-      if (into.length === 0) return;
-      const mean = into.reduce((sum, place) => sum + (below[place] ?? 0), 0) / into.length;
-      moved += mean - (across[i] ?? 0);
-      anchored += 1;
-    });
-    row.shift = anchored > 0 ? moved / anchored : (rows[index]?.shift ?? 0);
-    below = across.map((x) => x + row.shift);
+const alignRows = (rows: Row[], rounds: Part['rounds'], stitchMm: number) => {
+  rounds.forEach(({ ops }, index) => {
+    const [below, row] = [rows[index], rows[index + 1]];
+    if (below === undefined || row === undefined) return;
+    const { uses, makes, anchored, drift } = driftOfAll(ops);
+    const mean = anchored > 0 ? (uses - makes) / 2 - drift / anchored : 0;
+    // 奇数段は右から左へ、偶数段は左から右へ編む
+    row.shift = below.shift + (index % 2 === 0 ? mean : -mean) * stitchMm;
   });
 };
 
@@ -198,7 +243,7 @@ const holeRadius = (start: Part['start'], { stitchMm }: Gauge) =>
 
 /**
  * 部品 1 つの形。ない部品なら null。
- * `stitches: false` なら、1 目ずつに展開せず、輪郭だけを返す (往復編みの端は、左右対称とみなす)
+ * `stitches: false` なら、1 目ずつに展開せず、輪郭だけを返す。輪郭と寸法は、どちらでも同じ
  */
 export const shapePart = (
   pattern: Pattern,
@@ -230,7 +275,7 @@ export const shapePart = (
       const sweep = chain === null ? Math.min(width / y, 2 * Math.PI) : 0;
       rows.push({ y, width: sweep > 0 ? sweep * y : width, shift: 0, sweep });
     }
-    if (chain !== null && expanded !== null) alignRows(rows, expanded.rounds, stitchMm, chain);
+    if (chain !== null) alignRows(rows, part.rounds, stitchMm);
     lines = { form: 'sheet', rows };
   } else {
     lines = { form: 'tube', rings: solveRings(part, sizes, gauge, hole) };

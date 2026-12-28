@@ -174,6 +174,28 @@ describe('部品の輪郭', () => {
     expect(left[1]?.shift).toBeLessThan(0);
   });
 
+  it('斜めに編む平らな部品は、1 目ずつの置き方を省いても同じ寸法', () => {
+    const chain = { type: 'chain', count: 10 } as const;
+    const rounds = Array.from({ length: 20 }, (_, i) =>
+      i % 2 === 0
+        ? [{ st: 'inc' }, sc(7), { st: 'dec' }]
+        : [{ st: 'dec' }, { repeat: 7, ops: [sc(1)] }, { st: 'inc' }],
+    );
+    const input = single({ start: chain, mode: 'flat', rounds });
+    const { size } = shapeOf(input);
+    expect(size.width).toBeGreaterThan(100);
+    expect(shapeOf(input, 'p', { stitches: false }).size).toEqual(size);
+    // どの目も、編み入れた目の近くにある
+    const set = stitchesOf(input);
+    const xs = (round: number) =>
+      Array.from({ length: 10 }, (_, i) => set.positions[((round - 1) * 10 + i) * 3] ?? NaN);
+    for (let round = 2; round <= 20; round += 1) {
+      const gap = Math.max(...xs(round)) - Math.max(...xs(round - 1));
+      expect(gap).toBeGreaterThan(0);
+      expect(gap).toBeLessThan(10);
+    }
+  });
+
   it('わから往復に編むと扇になる', () => {
     const rounds = [
       [sc(3)],
@@ -204,6 +226,12 @@ describe('1 目ずつの置き方', () => {
     expect([...set.changes]).toEqual([0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 2]);
     expect(set.positions).toHaveLength(39);
     expect(set.quaternions).toHaveLength(52);
+  });
+
+  it('間に鎖を挟んでも、同じ目に編み入れたら増し目', () => {
+    const dc = { st: 'dc' };
+    const rounds = [[sc(4)], [{ repeat: 4, ops: [{ same: [dc, { st: 'ch' }, dc] }] }]];
+    expect([...stitchesOf(single({ rounds })).changes].slice(4, 10)).toEqual([1, 0, 1, 1, 0, 1]);
   });
 
   it('目の表は外を向き、頭は編み進む向き。外から見て右から左へ編む', () => {
@@ -446,6 +474,29 @@ describe('置き方の決まり', () => {
     expect(front.position[0]).toBeGreaterThan(25);
     // 右を向いた頭の、頭から見た左 (見る人から見て右) は奥
     expect(right.position[2]).toBeLessThan(-25);
+  });
+
+  it('端に付けた部品を真横まで傾けても、向きが壊れず、つながって動く', () => {
+    const headAt = (angle: number, tilt: number) =>
+      only(
+        piecesOf(
+          build([
+            partOf('body', ball),
+            partOf('head', ball, { placements: [{ to: 'body', round: 16, angle, tilt }] }),
+          ]),
+          'head',
+        ),
+      ).quaternion;
+    for (const angle of [0, 10, 45, 90, 180]) {
+      for (const tilt of [-90, 90]) {
+        const exact = headAt(angle, tilt);
+        expect(Math.hypot(...exact)).toBeCloseTo(1, 9);
+        for (const near of [tilt - 1, tilt + 1]) {
+          const same = headAt(angle, near).reduce((sum, v, i) => sum + v * (exact[i] ?? 0), 0);
+          expect(Math.abs(same)).toBeGreaterThan(0.999);
+        }
+      }
+    }
   });
 
   it('同じ部品を相手の個数だけくり返す', () => {

@@ -66,8 +66,8 @@ describe('標準の段', () => {
     expect(rim).toBeLessThanOrEqual(shape?.thickness ?? NaN);
   });
 
-  it('増し目と減らし目は、続く段で縦に並ばない', () => {
-    const { pattern } = make({ shape: 'sphere', diameter: 80 });
+  it('増し目と減らし目は、間に平らな段を挟んでも、すぐ前の増減と縦に並ばない', () => {
+    const { pattern } = make({ shape: 'ellipsoid', diameter: 80, height: 200 });
     const rounds = expandPart(pattern, 'p')?.rounds ?? [];
     /** 減らし目のある所 (一回りを 1 とする)。増し目は、編み入れた目の所 */
     const places = rounds.map(({ stitches }, i) => {
@@ -79,15 +79,20 @@ describe('標準の段', () => {
       });
     });
     let compared = 0;
+    let before: number[] = [];
+    let apart = 0;
     places.forEach((now, i) => {
-      const before = places[i - 1] ?? [];
-      // 6 目の段では、どの目も増し目になるので比べない
-      if (now.length === 0 || before.length === 0 || (rounds[i - 1]?.stitches.length ?? 0) < 18)
-        return;
-      const closest = Math.min(...now.flatMap((a) => before.map((b) => Math.abs(a - b))));
-      expect(closest).toBeGreaterThan(1 / 36);
-      compared += 1;
+      if (now.length === 0) return;
+      // 目の少ない段では、増し目どうしが近いので比べない
+      if (before.length > 0 && (rounds[i - 1]?.stitches.length ?? 0) >= 18) {
+        const closest = Math.min(...now.flatMap((a) => before.map((b) => Math.abs(a - b))));
+        compared += 1;
+        if (closest > 1 / 36) apart += 1;
+      }
+      before = now;
     });
+    // 増し目から減らし目に変わる所だけは、重なってよい
+    expect(apart).toBeGreaterThanOrEqual(compared - 1);
     expect(compared).toBeGreaterThan(5);
   });
 
@@ -157,6 +162,11 @@ describe('標準の段', () => {
     expect(fail({ shape: 'sphere', diameter: 50, gauge: { stitchMm: 0, roundMm: 5 } })).toEqual([
       ['invalid_value', 'gauge'],
     ]);
+    for (const wrong of [undefined, null, {}, { stitchMm: '5', roundMm: '5' }]) {
+      expect(fail({ shape: 'sphere', diameter: 50, gauge: wrong })).toEqual([
+        ['invalid_value', 'gauge'],
+      ]);
+    }
     expect(fail({ shape: 'sphere', diameter: 3 })).toEqual([['too_small', 'diameter']]);
     expect(fail({ shape: 'sphere', diameter: 900 })).toEqual([['too_many_rounds', 'diameter']]);
     expect(fail({ shape: 'disc', diameter: 900 })).toEqual([['too_many_stitches', 'diameter']]);

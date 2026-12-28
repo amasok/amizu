@@ -176,8 +176,14 @@ const joinEnds = (
   const outward = scale(from.y, end === 'finish' ? 1 : -1);
   const turn = radians(placement.angle);
   const front = toWorld(from, [Math.sin(turn) * side, 0, Math.cos(turn)]);
-  const direction = lean(outward, upwardOn(outward, front), placement.tilt);
-  const z = perpendicular(front, direction, from.x);
+  const upward = upwardOn(outward, front);
+  const direction = lean(outward, upward, placement.tilt);
+  // 正面も、軸と一緒に傾ける
+  const across = cross(outward, upward);
+  const z = add(
+    scale(lean(upward, scale(outward, -1), placement.tilt), dot(front, upward)),
+    scale(across, dot(front, across)),
+  );
   const y = scale(direction, -1);
   const basis = { x: cross(y, z), y, z };
   // 編み始めを相手と同じ向きにそろえた部品では同じ、逆さなら反対

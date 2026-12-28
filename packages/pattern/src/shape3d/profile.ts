@@ -89,7 +89,15 @@ const smooth = (radii: readonly number[]): number[] => {
   return current;
 };
 
-type Solving = { y: number; radius: number; natural: number; length: number };
+type Solving = {
+  y: number;
+  radius: number;
+  natural: number;
+  length: number;
+  moveRadius: number;
+  moveY: number;
+};
+const still = { moveRadius: 0, moveY: 0 };
 
 /**
  * 輪に編む部品の輪郭。`rings[0]` は編み始めの端、`rings[i]` は i 段目の終わり。
@@ -124,13 +132,13 @@ export const solveRings = (
   const first = targets[0];
   const gap = first === undefined || chain > 0 ? 0 : first.natural - first.length;
   const hole = opening > 0 ? opening : Math.max(0, gap);
-  const points: Solving[] = [{ y: 0, radius: hole, natural: hole, length: 0 }];
+  const points: Solving[] = [{ y: 0, radius: hole, natural: hole, length: 0, ...still }];
   let below = { y: 0, radius: hole };
   for (const { natural, length } of targets) {
     const radius = Math.min(Math.max(natural, below.radius - length, 0), below.radius + length);
     const slope = Math.min(1, Math.abs(radius - below.radius) / (length * GIVE));
     below = { y: below.y + length * Math.sqrt(1 - slope * slope), radius };
-    points.push({ ...below, natural, length });
+    points.push({ ...below, natural, length, ...still });
   }
   inflate(points, PRESSURE[stuffing]);
 
@@ -162,27 +170,28 @@ const inflate = (points: Solving[], pressure: number) => {
     b.y -= dy * k;
   };
   for (let step = 0; step < STEPS; step += 1) {
-    const moves = points.map((point, i) => {
-      // 終わりの端は、糸で絞るか相手に縫い付けるので押さない
-      if (i === points.length - 1) return [0, 0] as const;
+    // 動かす前の位置から、全部の点の動きを決める
+    for (let i = 0; i < points.length; i += 1) {
+      const point = points[i];
+      if (point === undefined) continue;
       const before = points[i - 1] ?? point;
       const after = points[i + 1] ?? point;
       const dr = after.radius - before.radius;
       const dy = after.y - before.y;
       const length = Math.sqrt(dr * dr + dy * dy);
+      // 終わりの端は、糸で絞るか相手に縫い付けるので押さない
+      const free = i < points.length - 1 && length > 1e-9;
       // 中心に近い目ほど面が狭いので、押す力も弱い。先がとがらない
-      const force = push * Math.min(1, 0.5 + point.radius / (8 * mean));
-      return length < 1e-9
-        ? ([0, 0] as const)
-        : ([(dy / length) * force, (-dr / length) * force] as const);
-    });
-    points.forEach((point, i) => {
-      const [dr, dy] = moves[i] ?? [0, 0];
-      point.radius += dr;
-      point.y += dy;
+      const force = free ? (push * Math.min(1, 0.5 + point.radius / (8 * mean))) / length : 0;
+      point.moveRadius = dy * force;
+      point.moveY = -dr * force;
+    }
+    for (const point of points) {
+      point.radius += point.moveRadius;
+      point.y += point.moveY;
       const gap = point.natural - point.radius;
       point.radius += gap * (gap < 0 ? HOLD.stretched : HOLD.slack);
-    });
+    }
     for (let i = 1; i < points.length; i += 1) {
       const [a, b] = [points[i - 1], points[i]];
       if (a !== undefined && b !== undefined) link(a, b);

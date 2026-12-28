@@ -80,8 +80,10 @@ const check = (input: GenerateInput): GenerateIssue[] => {
     issues.push(issue('invalid_value', 'height', `height は、${range}で書きます`));
   }
   const { min, max } = LIMITS.gauge;
-  const { stitchMm, roundMm } = input.gauge;
-  if (![stitchMm, roundMm].every((value) => value >= min && value <= max)) {
+  // 型の外から呼ばれても、例外にしない
+  const gauge = input.gauge as Partial<Record<string, unknown>> | null | undefined;
+  const isGauge = (value: unknown) => typeof value === 'number' && value >= min && value <= max;
+  if (!isGauge(gauge?.['stitchMm']) || !isGauge(gauge?.['roundMm'])) {
     const text = `gauge の stitchMm と roundMm は、${String(min)} 以上 ${String(max)} 以下の数で書きます`;
     issues.push(issue('invalid_value', 'gauge', text));
   }
@@ -228,8 +230,8 @@ const countStitches = (input: GenerateInput, radius: number, height: number): Co
   return { ok: true, counts };
 };
 
-/** 増し目か減らし目を、段に均等に置く。前の段の増し目と縦に並ばないように、1 段おきに半分ずらす */
-const writeRound = (before: number | undefined, count: number, index: number): Op[] => {
+/** 増し目か減らし目を、段に均等に置く。`shifted` なら半分ずらす */
+const writeRound = (before: number | undefined, count: number, shifted: boolean): Op[] => {
   if (before === undefined || before === count) return [{ st: 'sc', n: count }];
   const grows = count > before;
   const changes = Math.abs(count - before);
@@ -238,7 +240,7 @@ const writeRound = (before: number | undefined, count: number, index: number): O
   const group = (size: number, times: number): Op[] => {
     if (times === 0) return [];
     const plain = size - own;
-    const first = index % 2 === 0 ? plain : Math.floor(plain / 2);
+    const first = shifted ? Math.floor(plain / 2) : plain;
     const ops: Op[] = [
       ...(first > 0 ? [{ st: 'sc' as const, n: first }] : []),
       { st: grows ? 'inc' : 'dec' },
@@ -269,10 +271,13 @@ export const generateRounds = (input: GenerateInput): GenerateResult => {
   const height = heightWanted(input);
 
   const build = (counts: readonly number[]) => {
-    const rounds: Rounds = counts.map((count, i) => ({
-      yarn,
-      ops: writeRound(counts[i - 1], count, i),
-    }));
+    // 増減のある段が、間に平らな段を挟んでも縦に並ばないように、増減のたびに交互にずらす
+    let changes = 0;
+    const rounds: Rounds = counts.map((count, i) => {
+      const before = counts[i - 1];
+      if (before !== undefined && before !== count) changes += 1;
+      return { yarn, ops: writeRound(before, count, changes % 2 === 1) };
+    });
     const rings = solveRings(
       { start, stuffing },
       rounds.map(({ ops }) => roundSize(ops, gauge)),
