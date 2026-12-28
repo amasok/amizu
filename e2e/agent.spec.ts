@@ -105,6 +105,7 @@ test('別のタブで人が替わったら、前の人の画面からは保存�
   const tab = await context.newPage();
   await tab.goto('/settings');
   await button(tab, 'ログアウト').click();
+  await expect(title(tab, 'amizu')).toBeVisible();
   await signIn(tab, 'agent-5@example.com');
 
   await button(page, '登録する').click();
