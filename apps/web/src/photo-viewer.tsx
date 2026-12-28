@@ -4,6 +4,7 @@ import {
   PHOTO_LIMITS,
   photoDetailsSchema,
   photoViewSchema,
+  withoutInvisible,
   type Work,
 } from '@amizu/contract';
 import { type SubmitEvent, useState } from 'react';
@@ -170,7 +171,7 @@ function DetailsSheet(props: {
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
     if (busy) return;
-    const details = photoDetailsSchema.safeParse({ view, note });
+    const details = photoDetailsSchema.safeParse({ view, note: withoutInvisible(note) });
     if (!details.success) {
       setMessage('メモに使えない文字があります。');
       return;

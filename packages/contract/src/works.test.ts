@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LINE as PATTERN_LINE } from '../../pattern/src/schema.ts';
-import { LINE, TEXT } from './text.ts';
+import { LINE, TEXT, withoutInvisible } from './text.ts';
 import { LIMITS, updateWorkSchema, workFieldsSchema } from './works.ts';
 
 const accepts = (value: unknown) => workFieldsSchema.safeParse(value).success;
@@ -48,10 +48,27 @@ describe('登録', () => {
     expect(accepts(value)).toBe(false);
   });
 
-  it('つないだ絵文字と、漢字の異体字は使える', () => {
-    for (const text of ['👩‍👧🧶', '葛\u{E0100}', '❤️']) {
+  it('つないだ絵文字は使える', () => {
+    for (const text of ['👩‍👧🧶', '❤️']) {
       expect(accepts({ name: text, memo: `${text}\n\t${text}` })).toBe(true);
+      expect(withoutInvisible(text)).toBe(text);
     }
+  });
+
+  it.each([
+    ['ゼロ幅の空白', '\u200B'],
+    ['幅のないつなぎ', '\u2060'],
+    ['BOM', '\uFEFF'],
+    ['左から右の印', '\u200E'],
+    ['右から左の印', '\u200F'],
+    ['アラビア文字の印', '\u061C'],
+    ['漢字の異体字の印の初め', '\u{E0100}'],
+    ['漢字の異体字の印の終わり', '\u{E01EF}'],
+  ])('%s は、字にはさんでも断る。除けば使える', (_name, mark) => {
+    const text = `葛${mark}の葉`;
+    expect(accepts({ name: text })).toBe(false);
+    expect(accepts({ name: 'a', memo: text })).toBe(false);
+    expect(withoutInvisible(text)).toBe('葛の葉');
   });
 
   it('長さと個数は、上限までを受け付ける', () => {
