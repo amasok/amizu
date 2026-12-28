@@ -30,6 +30,9 @@ const typeName = (value: unknown) => {
   return TYPES[Array.isArray(value) ? 'array' : typeof value] ?? '不明';
 };
 
+/** 数はそのまま、ほかは種類だけを返す。入力の文字列をエラーに混ぜないため */
+const numberOrType = (value: unknown) => (typeof value === 'number' ? value : typeName(value));
+
 const UNITS: Record<string, string> = { string: ' 文字', array: ' 個' };
 
 /** 書き方の決まりがある欄。欄の名前で、求める形を伝える */
@@ -47,13 +50,15 @@ const OP_KEYS = ['repeat', 'same', 'together', 'skip', 'st'] as const;
 /** `opsSchema` の union に並べた順。`st` は inc / dec と分ける */
 const OP_BRANCH = { st: 0, short: 1, same: 2, together: 3, skip: 4, repeat: 5 } as const;
 
+const isShortOp = (value: unknown): value is { st: 'inc' | 'dec' } =>
+  isRecord(value) && (value['st'] === 'inc' || value['st'] === 'dec');
+
 /** union のうち、書こうとした形に合う枝のエラーを選ぶ。どれでもないときは null */
 const chooseBranch = (errors: Issue[][], value: unknown): Issue[] | null => {
   if (!isRecord(value)) return null;
   const key = OP_KEYS.find((name) => Object.hasOwn(value, name));
   if (key === undefined) return null;
-  const short = key === 'st' && (value['st'] === 'inc' || value['st'] === 'dec');
-  return errors[OP_BRANCH[short ? 'short' : key]] ?? null;
+  return errors[OP_BRANCH[key === 'st' && isShortOp(value) ? 'short' : key]] ?? null;
 };
 
 /** 入力にあるキーの名前は、読める ASCII のときだけ返す */
@@ -111,15 +116,23 @@ export const addShapeIssues = (add: Collector['add'], root: unknown, issues: rea
       }
       case 'unrecognized_keys':
         for (const key of issue.keys) {
-          report(`に、知らないキー ${safeKey(key)} があります`, null, safeKey(key), 'unknown_key');
+          const hint =
+            key === 'n' && isShortOp(value)
+              ? `。${value.st} をくり返すときは { "repeat": 6, "ops": [{ "st": "${value.st}" }] } と書きます`
+              : '';
+          report(
+            `に、知らないキー ${safeKey(key)} があります${hint}`,
+            null,
+            safeKey(key),
+            'unknown_key',
+          );
         }
         return;
       case 'invalid_type': {
         const expected = TYPES[issue.expected] ?? issue.expected;
-        const actual = typeName(value);
         const message =
           value === undefined ? `がありません (${expected})` : `は${expected}で書きます`;
-        report(message, expected, typeof value === 'number' ? value : actual);
+        report(message, expected, numberOrType(value));
         return;
       }
       case 'invalid_value': {
@@ -129,7 +142,7 @@ export const addShapeIssues = (add: Collector['add'], root: unknown, issues: rea
           : undefined;
         const values = inOps && together === undefined ? [...STITCHES, 'inc', 'dec'] : issue.values;
         const expected = values.map(String).join(' / ');
-        report(`は次のどれかです: ${expected}`, expected, typeName(value));
+        report(`は次のどれかです: ${expected}`, expected, numberOrType(value));
         return;
       }
       case 'too_small':

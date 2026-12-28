@@ -20,6 +20,8 @@ export const PATTERN_LIMITS = {
   placements: 40,
   /** 部品・付属品 1 つの個数 (付ける相手の個数を掛けた後) */
   pieces: 1_000,
+  /** 1 段に文を付ける色替え。1 目ごとに替える段で、文が膨らまないようにするため */
+  yarnChanges: 4,
   /** 一度に返すエラー */
   issues: 50,
   id: 32,

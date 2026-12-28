@@ -134,6 +134,15 @@ describe('参照のエラー', () => {
     ]);
   });
 
+  it('同じない糸は、部品ごとに 1 回だけ返す', () => {
+    const [part] = single({ rounds: [ring(6), ring(6), ring(5)] }).parts;
+    const rounds = part?.rounds.map(({ ops }) => ({ yarn: 'Z', ops }));
+    expect(codes({ ...motif, parts: [{ ...part, rounds }] })).toEqual([
+      'unknown_yarn',
+      'stitch_mismatch',
+    ]);
+  });
+
   it('接続の輪は、輪ごとに 1 つ返す', () => {
     const parts = [
       placed('a', 'b'),
@@ -169,7 +178,7 @@ describe('形のエラー', () => {
     ['知らないキー', { ...bear, extra: 1 }, 'extra', 'unknown_key'],
     ['知らない版', { ...bear, schemaVersion: 2 }, '1', 'invalid_shape'],
     ['足りない欄', { ...bear, gauge: undefined }, 'gauge がありません', 'invalid_shape'],
-    ['inc に n', withOp({ st: 'inc', n: 2 }), 'n', 'unknown_key'],
+    ['inc に n', withOp({ st: 'inc', n: 2 }), '"repeat": 6', 'unknown_key'],
     ['知らない目', withOp({ st: 'sk' }), 'sc / hdc', 'invalid_shape'],
     ['数でない n', withOp({ st: 'sc', n: '6' }), '数', 'invalid_shape'],
     ['小数の n', withOp({ st: 'sc', n: 1.5 }), '整数', 'invalid_shape'],
@@ -209,6 +218,7 @@ describe('形のエラー', () => {
     ['スラッシュ 1 つ', 'https:/user@shop.example/'],
     ['逆スラッシュ', 'https://shop.example\\@evil.example/'],
     ['英数字でないホスト', 'https://ｅvil.example/'],
+    ['点だけのホスト', 'https://../'],
     ['途中の空白', 'https://shop.example/a b'],
     ['向きを変える文字', 'https://shop.example/\u202Egpj'],
     ['範囲外のポート', 'https://shop.example:99999/'],
@@ -271,6 +281,10 @@ describe('形のエラー', () => {
     const over = rounds(LIMITS.issues + 1);
     expect(over).toMatchObject({ ok: false, truncated: true });
     expect(!over.ok && over.issues.length).toBe(LIMITS.issues);
+  });
+
+  it('数は実際の値を返す', () => {
+    expect(issuesOf({ ...bear, schemaVersion: 2 })).toMatchObject([{ expected: '1', actual: 2 }]);
   });
 
   it('入力の文字列を文に混ぜない', () => {

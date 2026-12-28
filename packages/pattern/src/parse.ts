@@ -126,6 +126,7 @@ const checkIds = (add: Collector['add'], data: PatternData) => {
 
 const checkRounds = (add: Collector['add'], data: PatternData, part: Part, index: number) => {
   const yarns = new Set(data.yarns.map(({ id }) => id));
+  const missing = new Set<string>();
   let previous = startPlaces(part);
   part.rounds.forEach((round, at) => {
     const base = ['parts', index, 'rounds', at];
@@ -133,7 +134,9 @@ const checkRounds = (add: Collector['add'], data: PatternData, part: Part, index
     const inRing = at === 0 && part.start.type === 'ring';
 
     const checkYarn = (yarn: string | undefined, path: (string | number)[]) => {
-      if (yarn === undefined || yarns.has(yarn)) return;
+      if (yarn === undefined || yarns.has(yarn) || missing.has(yarn)) return;
+      // 同じ糸のエラーで上限を使い切らないように、部品ごとに初めの 1 か所だけを返す
+      missing.add(yarn);
       add({
         code: 'unknown_yarn',
         message: `糸 ${yarn} は yarns にありません`,
@@ -183,7 +186,12 @@ const checkRounds = (add: Collector['add'], data: PatternData, part: Part, index
 
     const { uses, makes } = tallyOps(round.ops);
     if (previous !== null && uses !== previous) {
-      const source = at === 0 ? '作り目の鎖から拾う数' : '前の段の目数';
+      const source =
+        at > 0
+          ? '前の段の目数'
+          : part.mode === 'flat'
+            ? '作り目の鎖の数'
+            : '作り目の鎖の両側から拾う数 (鎖の数の 2 倍)';
       add({
         code: 'stitch_mismatch',
         message: `使う目の合計が、${source}と違います (期待 ${String(previous)}、実際 ${String(uses)})`,

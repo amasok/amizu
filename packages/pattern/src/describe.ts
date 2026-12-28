@@ -1,5 +1,6 @@
 import { startPlaces, tallyOps } from './count.ts';
 import { expandPart, findPart } from './expand.ts';
+import { PATTERN_LIMITS } from './limits.ts';
 import type { Op, Part, Pattern, StitchKind, StitchOp } from './schema.ts';
 
 export const STITCH_NAMES: Record<StitchKind | 'inc' | 'dec', string> = {
@@ -35,7 +36,10 @@ export type DescribedRound = {
   text: string;
   /** 段の既定の糸の ID */
   yarn: string;
+  /** 初めの `PATTERN_LIMITS.yarnChanges` 回まで */
   yarnChanges: YarnChange[];
+  /** `yarnChanges` に入れなかった色替えの回数 */
+  moreYarnChanges: number;
 };
 
 type NameOf = (yarn: string) => string;
@@ -87,22 +91,27 @@ export const describePart = (pattern: Pattern, partId: string): DescribedRound[]
   let lastYarn: string | null = null;
   return part.rounds.map(({ yarn, ops }, index) => {
     const yarnChanges: YarnChange[] = [];
+    let moreYarnChanges = 0;
     expanded.rounds[index]?.stitches.forEach((made, i) => {
-      if (lastYarn !== null && made.yarn !== lastYarn) {
-        const to = nameOf(made.yarn);
-        // 糸は、替える目の 1 つ前の目を引き抜くときに持ち替える
-        yarnChanges.push({
-          at: i === 0 ? 'round' : 'stitch',
-          stitch: i + 1,
-          from: lastYarn,
-          to: made.yarn,
-          text:
-            i === 0
-              ? `この段から「${to}」。前の段の最後の引き抜きで糸を替える`
-              : `${String(i + 1)} 目めから「${to}」。${String(i)} 目めの最後の引き抜きで糸を替える`,
-        });
-      }
+      const from = lastYarn;
       lastYarn = made.yarn;
+      if (from === null || made.yarn === from) return;
+      if (yarnChanges.length >= PATTERN_LIMITS.yarnChanges) {
+        moreYarnChanges += 1;
+        return;
+      }
+      const to = nameOf(made.yarn);
+      // 糸は、替える目の 1 つ前の目を引き抜くときに持ち替える
+      yarnChanges.push({
+        at: i === 0 ? 'round' : 'stitch',
+        stitch: i + 1,
+        from,
+        to: made.yarn,
+        text:
+          i === 0
+            ? `この段から「${to}」。前の段の最後の引き抜きで糸を替える`
+            : `${String(i + 1)} 目めから「${to}」。${String(i)} 目めの最後の引き抜きで糸を替える`,
+      });
     });
     const { makes } = tallyOps(ops);
     const change = previous === null ? null : makes - previous;
@@ -114,6 +123,7 @@ export const describePart = (pattern: Pattern, partId: string): DescribedRound[]
       text: `${index === 0 ? startText(part) : ''}${describeOps(ops, yarn, nameOf)}`,
       yarn,
       yarnChanges,
+      moreYarnChanges,
     };
   });
 };

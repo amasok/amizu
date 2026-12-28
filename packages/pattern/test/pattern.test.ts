@@ -3,6 +3,7 @@ import {
   describePart,
   expandPart,
   parsePattern,
+  PATTERN_LIMITS,
   summarizeMaterials,
   type Pattern,
 } from '../src/index.ts';
@@ -236,6 +237,17 @@ describe('ops の種類', () => {
       ['B', 3 + 14],
     ]);
   });
+});
+
+it('1 目ごとに糸を替える段でも、色替えの文は上限まで', () => {
+  const alternate = [{ repeat: 200, ops: [{ st: 'sc' }, { st: 'sc', yarn: 'B' }] }];
+  const input = single({ rounds: [alternate, alternate] });
+  const rounds = describePart(parsed(input), 'p') ?? [];
+  expect(rounds.map((round) => [round.yarnChanges.length, round.moreYarnChanges])).toEqual([
+    [PATTERN_LIMITS.yarnChanges, 399 - PATTERN_LIMITS.yarnChanges],
+    [PATTERN_LIMITS.yarnChanges, 400 - PATTERN_LIMITS.yarnChanges],
+  ]);
+  expect(rounds[1]?.yarnChanges[0]).toMatchObject({ at: 'round', from: 'B', to: 'A' });
 });
 
 describe('作り目の鎖', () => {
