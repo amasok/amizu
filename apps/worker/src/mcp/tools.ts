@@ -5,7 +5,7 @@ import type { Stores } from '../app/signed-in.ts';
 import { signPhotoUrl } from '../photos/signed-url.ts';
 import { instructionsFor } from './guide.ts';
 import { registerPatternReaders, registerPatternWriters, warmUp } from './pattern-tools.ts';
-import { json, NOT_FOUND, problem, safely } from './results.ts';
+import { json, NOT_FOUND, problem, safely, STRICT } from './results.ts';
 
 /** 一度に返す作品 */
 const PAGE = 50;
@@ -18,15 +18,18 @@ export const IMAGE_BYTES = 1_500_000;
 /** 作品も写真も、ID は小文字の UUID */
 const idOf = (what: string) => photoIdSchema.describe(`${what}の ID`);
 // 要求のたびに作り直さないように、形は 1 回だけ作る
-const LIST_INPUT = z.object({
-  name: z.string().max(100).optional().describe('名前の一部'),
-  status: statusSchema
-    .optional()
-    .describe('waiting: 編み図案待ち、reviewing: 確認中、confirmed: 確定'),
-  offset: z.int().min(0).max(100_000).default(0).describe('前の nextOffset'),
-});
-const WORK_INPUT = z.object({ id: idOf('作品') });
-const PHOTO_INPUT = z.object({ workId: idOf('作品'), photoId: idOf('写真') });
+const LIST_INPUT = z.strictObject(
+  {
+    name: z.string().max(100).optional().describe('名前の一部'),
+    status: statusSchema
+      .optional()
+      .describe('waiting: 編み図案待ち、reviewing: 確認中、confirmed: 確定'),
+    offset: z.int().min(0).max(100_000).default(0).describe('前の nextOffset'),
+  },
+  STRICT,
+);
+const WORK_INPUT = z.strictObject({ id: idOf('作品') }, STRICT);
+const PHOTO_INPUT = z.strictObject({ workId: idOf('作品'), photoId: idOf('写真') }, STRICT);
 
 export interface ToolContext extends Stores {
   version: string;

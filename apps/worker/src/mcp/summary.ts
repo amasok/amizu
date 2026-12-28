@@ -13,6 +13,8 @@ export const SIZE_LIMITS = {
   rounds: 200,
   /** 組み立てる部品の個数 */
   pieces: 60,
+  /** そのうち、綿を固く詰めない部品の個数。垂れる角度を 1 個ずつ探すので、時間がかかる */
+  limpPieces: 8,
 } as const;
 
 const tenth = (value: number) => Math.round(value * 10) / 10;
@@ -23,7 +25,7 @@ export const rounded = (size: Size): Size => ({
 });
 
 const NOT_ASSEMBLED =
-  '大きい編み図なので、作品全体の寸法 (size) は計算していません。size が null の部品は、get_pattern で part を指定すると寸法が分かります';
+  '段か部品の個数が多いので、作品全体の寸法 (size) は計算していません。size が null の部品は、get_pattern で part を指定すると寸法が分かります';
 
 /**
  * 編み図から計算した、個数・目数・寸法 (mm)。
@@ -55,7 +57,14 @@ function sizesOf(
 ): { sizes: Map<string, Size>; size: Size | null } {
   const sum = (values: Iterable<number>) => [...values].reduce((total, value) => total + value, 0);
   const rounds = sum(pattern.parts.map((part) => part.rounds.length));
-  if (rounds <= SIZE_LIMITS.rounds && sum(pieces.values()) <= SIZE_LIMITS.pieces) {
+  const limp = pattern.parts.filter(
+    ({ stuffing, placements }) => stuffing !== 'firm' && placements.length > 0,
+  );
+  if (
+    rounds <= SIZE_LIMITS.rounds &&
+    sum(pieces.values()) <= SIZE_LIMITS.pieces &&
+    sum(limp.map(({ id }) => pieces.get(id) ?? 0)) <= SIZE_LIMITS.limpPieces
+  ) {
     const { shapes, size } = assemblePattern(pattern, { stitches: false });
     return {
       sizes: new Map(shapes.map((shape) => [shape.part, rounded(shape.size)])),

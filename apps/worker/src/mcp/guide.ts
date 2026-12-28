@@ -1,6 +1,6 @@
 import { PATTERN_LIMITS } from '@amizu/pattern';
 
-/** 説明に載せる見本。test/mcp-guide.test.ts で、書き方が正しいことを確かめる */
+/** 説明に載せる見本。test/mcp-patterns.test.ts で、書き方が正しいことを確かめる */
 export const EXAMPLE = {
   schemaVersion: 1,
   gauge: { stitchMm: 5, roundMm: 5 },

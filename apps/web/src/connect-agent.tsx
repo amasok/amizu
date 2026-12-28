@@ -98,7 +98,8 @@ function NewToken({ onCreated }: { onCreated: (token: CreatedToken) => void }) {
             ))}
           </fieldset>
           <p className="note">
-            あなたに見えている作品がすべて対象です。{TOKEN.days} 日で使えなくなります。
+            あなたに見えている作品がすべて対象です。編み図を書くと、版の履歴にこの名前が残り、「全員」の作品ではほかの人にも見えます。
+            {TOKEN.days} 日で使えなくなります。
           </p>
         </main>
         <footer>

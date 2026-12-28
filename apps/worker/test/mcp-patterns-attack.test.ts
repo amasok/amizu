@@ -527,7 +527,9 @@ describe('計算した値', () => {
   });
 
   it('部品の個数が 60 を超えると作品の寸法だけを省き、部品の寸法は変わらない', async () => {
-    const [head, ear] = EXAMPLE.parts;
+    const [head, soft] = EXAMPLE.parts;
+    // 綿を固く詰めない部品には、もっと小さい上限がある
+    const ear = { ...soft, stuffing: 'firm' };
     const many = (n: number) => ({
       ...EXAMPLE,
       parts: [

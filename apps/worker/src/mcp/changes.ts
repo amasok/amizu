@@ -1,5 +1,6 @@
 import { idSchema, PATTERN_LIMITS } from '@amizu/pattern';
 import { z } from 'zod';
+import { STRICT } from './results.ts';
 
 /** 中身は、変更を全部当てた後に `parsePattern` が確かめる。ここで確かめると、直す所の分からないエラーになる */
 const fields = z.record(z.string(), z.unknown());
@@ -17,46 +18,61 @@ const to = round.describe('終わりの段。この段も含む');
 /** `edit_pattern` の変更。1 つの `action` に 1 つの形だけを決めて、書き間違いを減らす */
 export const changeSchema = z.discriminatedUnion('action', [
   z
-    .strictObject({ action: z.literal('set_pattern'), pattern: fields })
+    .strictObject({ action: z.literal('set_pattern'), pattern: fields }, STRICT)
     .describe('編み図の全体を置き換える。初めての版はこれで書く。changes の先頭にだけ書ける'),
   z
-    .strictObject({ action: z.literal('set_gauge'), gauge: fields })
+    .strictObject({ action: z.literal('set_gauge'), gauge: fields }, STRICT)
     .describe('ゲージ { "stitchMm", "roundMm" } を置き換える'),
   z
-    .strictObject({
-      action: z.enum(['add_yarn', 'add_part', 'add_accessory']),
-      value: fields.describe('足すもの。id も入れる'),
-    })
+    .strictObject(
+      {
+        action: z.enum(['add_yarn', 'add_part', 'add_accessory']),
+        value: fields.describe('足すもの。id も入れる'),
+      },
+      STRICT,
+    )
     .describe('糸・部品・付属品を 1 つ足す。同じ ID があれば断る'),
   z
-    .strictObject({
-      action: z.enum(['replace_yarn', 'replace_part', 'replace_accessory']),
-      value: fields.describe('置き換えた後の全部の欄。id で相手を選ぶ'),
-    })
+    .strictObject(
+      {
+        action: z.enum(['replace_yarn', 'replace_part', 'replace_accessory']),
+        value: fields.describe('置き換えた後の全部の欄。id で相手を選ぶ'),
+      },
+      STRICT,
+    )
     .describe('同じ ID の糸・部品・付属品を、丸ごと置き換える'),
   z
-    .strictObject({ action: z.enum(['remove_yarn', 'remove_part', 'remove_accessory']), id })
+    .strictObject(
+      { action: z.enum(['remove_yarn', 'remove_part', 'remove_accessory']), id },
+      STRICT,
+    )
     .describe('糸・部品・付属品を 1 つ消す'),
   z
-    .strictObject({
-      action: z.literal('update_part'),
-      part,
-      set: fields.describe('変える欄だけ。name・start・mode・stuffing・placements'),
-    })
+    .strictObject(
+      {
+        action: z.literal('update_part'),
+        part,
+        set: fields.describe('変える欄だけ。name・start・mode・stuffing・placements'),
+      },
+      STRICT,
+    )
     .describe('部品の、段のほかの欄を変える'),
   z
-    .strictObject({ action: z.literal('replace_rounds'), part, from, to, rounds })
+    .strictObject({ action: z.literal('replace_rounds'), part, from, to, rounds }, STRICT)
     .describe('from〜to 段目を rounds に置き換える。段の数が変わってもよい'),
   z
-    .strictObject({
-      action: z.literal('insert_rounds'),
-      part,
-      after: z.int().min(0).max(PATTERN_LIMITS.rounds).describe('この段の後に入れる。0 なら先頭'),
-      rounds,
-    })
+    .strictObject(
+      {
+        action: z.literal('insert_rounds'),
+        part,
+        after: z.int().min(0).max(PATTERN_LIMITS.rounds).describe('この段の後に入れる。0 なら先頭'),
+        rounds,
+      },
+      STRICT,
+    )
     .describe('段を差し込む'),
   z
-    .strictObject({ action: z.literal('remove_rounds'), part, from, to })
+    .strictObject({ action: z.literal('remove_rounds'), part, from, to }, STRICT)
     .describe('from〜to 段目を消す'),
 ]);
 export type Change = z.output<typeof changeSchema>;

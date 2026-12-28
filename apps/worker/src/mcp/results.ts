@@ -15,6 +15,14 @@ export const failed = (value: { error: string; [key: string]: unknown }): CallTo
   isError: true,
 });
 
+/** 知らない欄を断る形に渡す。zod の文には欄の名前がそのまま入るので、決まった文に替える */
+export const STRICT = {
+  error: ({ code }: { code?: string | undefined }) =>
+    code === 'unrecognized_keys'
+      ? '知らない欄があります。欄の名前を、ツールの説明と比べてください'
+      : undefined,
+};
+
 /** 見えない作品と、ない作品を分けない */
 export const NOT_FOUND = problem('見つかりません。ID を確かめてください。');
 const BROKEN = problem('サーバーで問題が起きました。少し待ってから、もう一度試してください。');

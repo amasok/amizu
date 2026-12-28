@@ -339,6 +339,8 @@ describe('変更', () => {
       { base: undefined },
       { base: '1' },
       { dryRun: 'true' },
+      // 書き間違えた試し計算を、本当に保存しない
+      { dry_run: true },
       { changes: [] },
       { changes: [{ action: 'confirm' }] },
       { changes: [{ action: 'remove_part', id: 'ear', extra: 1 }] },
@@ -496,6 +498,33 @@ describe('上限', () => {
   });
 });
 
+it('垂れる部品が多い作品は、全体の寸法を計算しない', async () => {
+  const withArms = (count: number) => ({
+    ...bear,
+    accessories: [],
+    parts: bear.parts
+      .filter(({ id }) => ['body', 'arm'].includes(id))
+      .map((part) =>
+        part.id === 'body'
+          ? part
+          : {
+              ...part,
+              placements: Array.from({ length: count }, (_, i) => ({
+                ...{ to: 'body', round: 11, angle: i * 10 },
+              })),
+            },
+      ),
+  });
+  const sizeOf = async (count: number) => {
+    const changes = [{ action: 'set_pattern', pattern: withArms(count) }];
+    return ((await edit(0, changes, { dryRun: true })) as Edited).calculated;
+  };
+  expect((await sizeOf(8)).size).not.toBeNull();
+  const many = await sizeOf(9);
+  expect(many.size).toBeNull();
+  expect(many.parts.every(({ size }) => size !== null)).toBe(true);
+});
+
 describe('標準の段', () => {
   it('作れない形は、直す欄を付けて断る', async () => {
     const gauge = { stitchMm: 5, roundMm: 5 };
@@ -534,6 +563,9 @@ it('失敗しても、入力・名前・トークンを、応答にもログに�
   await edit(0, SET_BEAR);
   const results = [
     await edit(1, [{ action: marker }]),
+    await edit(1, [{ action: 'remove_part', id: 'ear', [marker]: 1 }]),
+    await edit(1, [{ action: 'remove_part', id: 'ear' }], { [marker]: 1 }),
+    await get({ [marker]: 1 }),
     await edit(1, [{ action: 'remove_part', id: `${marker} x` }]),
     await edit(1, [{ action: 'update_part', part: 'leg', set: { name: 1, note: marker } }]),
     await edit(1, [{ action: 'update_part', part: 'leg', set: { mode: marker } }]),

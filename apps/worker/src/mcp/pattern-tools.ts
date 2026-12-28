@@ -11,7 +11,7 @@ import { z } from 'zod';
 import type { patternStore } from '../patterns/store.ts';
 import { applyChanges, type Change, changeSchema, MAX_CHANGES } from './changes.ts';
 import { EXAMPLE, PATTERN_GUIDE } from './guide.ts';
-import { failed, json, NOT_FOUND, problem, safely } from './results.ts';
+import { failed, json, NOT_FOUND, problem, safely, STRICT } from './results.ts';
 import { changedParts, movedPlacements, summarize } from './summary.ts';
 
 /**
@@ -19,8 +19,8 @@ import { changedParts, movedPlacements, summarize } from './summary.ts';
  * 確かめる時間と形を計算する時間を合わせて、CPU 時間 (1 回 10 ms) に収めるため
  */
 export const EDIT_BYTES = 24 * 1024;
-/** これより大きい編み図は、部品を指定しなければ、段を省いて返す */
-export const FULL_BYTES = 12 * 1024;
+/** JSON がこの文字数より長い編み図は、部品を指定しなければ、段を省いて返す */
+export const FULL_LENGTH = 12 * 1024;
 
 type Patterns = ReturnType<typeof patternStore>;
 
@@ -29,40 +29,52 @@ const length = z.number().positive().max(PATTERN_LIMITS.sizeMm.max);
 const gaugeLength = z.number().min(PATTERN_LIMITS.gauge.min).max(PATTERN_LIMITS.gauge.max);
 
 // 要求のたびに作り直さないように、形は 1 回だけ作る
-const GET_INPUT = z.object({
-  workId,
-  version: z.int().min(1).max(VERSION_LIMITS.perWork).optional().describe('省くと、いまの版'),
-  part: z.string().max(PATTERN_LIMITS.id).optional().describe('部品の ID。この部品だけを返す'),
-});
-const GENERATE_INPUT = z.object({
-  shape: z
-    .enum(['sphere', 'ellipsoid', 'cylinder', 'cone', 'disc'])
-    .describe(
-      'sphere: 球、ellipsoid: 縦だけを伸び縮みさせた球、cylinder: 底が平らで上が開いた筒、cone: 先から編んで広い側が開いた円すい、disc: 平らな円',
+const GET_INPUT = z.strictObject(
+  {
+    workId,
+    version: z.int().min(1).max(VERSION_LIMITS.perWork).optional().describe('省くと、いまの版'),
+    part: z.string().max(PATTERN_LIMITS.id).optional().describe('部品の ID。この部品だけを返す'),
+  },
+  STRICT,
+);
+const GENERATE_INPUT = z.strictObject(
+  {
+    shape: z
+      .enum(['sphere', 'ellipsoid', 'cylinder', 'cone', 'disc'])
+      .describe(
+        'sphere: 球、ellipsoid: 縦だけを伸び縮みさせた球、cylinder: 底が平らで上が開いた筒、cone: 先から編んで広い側が開いた円すい、disc: 平らな円',
+      ),
+    diameter: length.describe('いちばん太い所の直径 (mm)'),
+    height: length.optional().describe('高さ (mm)。sphere と disc では書かない'),
+    gauge: z
+      .strictObject({ stitchMm: gaugeLength, roundMm: gaugeLength }, STRICT)
+      .describe('1 目の幅と 1 段の高さ (mm)。編み図の gauge と同じにする'),
+    yarn: z.string().max(PATTERN_LIMITS.id).default('A').describe('段に使う糸の ID'),
+    stuffing: z
+      .enum(['firm', 'light', 'none'])
+      .optional()
+      .describe('綿の量。省くと disc は none、ほかは firm'),
+  },
+  STRICT,
+);
+const EDIT_INPUT = z.strictObject(
+  {
+    workId,
+    base: saveVersionSchema.shape.base.describe(
+      '元にした版の番号。get_pattern の latest。編み図がまだなければ 0',
     ),
-  diameter: length.describe('いちばん太い所の直径 (mm)'),
-  height: length.optional().describe('高さ (mm)。sphere と disc では書かない'),
-  gauge: z
-    .strictObject({ stitchMm: gaugeLength, roundMm: gaugeLength })
-    .describe('1 目の幅と 1 段の高さ (mm)。編み図の gauge と同じにする'),
-  yarn: z.string().max(PATTERN_LIMITS.id).default('A').describe('段に使う糸の ID'),
-  stuffing: z
-    .enum(['firm', 'light', 'none'])
-    .optional()
-    .describe('綿の量。省くと disc は none、ほかは firm'),
-});
-const EDIT_INPUT = z.object({
-  workId,
-  base: saveVersionSchema.shape.base.describe(
-    '元にした版の番号。get_pattern の latest。編み図がまだなければ 0',
-  ),
-  reason: saveVersionSchema.shape.reason.describe(
-    `変更理由。利用者が版の一覧で読む 1 行。${String(VERSION_LIMITS.reason)} 文字まで`,
-  ),
-  dryRun: z.boolean().default(false).describe('true なら保存せずに、目数・寸法・エラーだけを返す'),
-  changes: z.array(changeSchema).min(1).max(MAX_CHANGES),
-});
-const STATUS_INPUT = z.object({ workId, status: z.literal('reviewing') });
+    reason: saveVersionSchema.shape.reason.describe(
+      `変更理由。利用者が版の一覧で読む 1 行。${String(VERSION_LIMITS.reason)} 文字まで`,
+    ),
+    dryRun: z
+      .boolean()
+      .default(false)
+      .describe('true なら保存せずに、目数・寸法・エラーだけを返す'),
+    changes: z.array(changeSchema).min(1).max(MAX_CHANGES),
+  },
+  STRICT,
+);
+const STATUS_INPUT = z.strictObject({ workId, status: z.literal('reviewing') }, STRICT);
 
 /** 見るだけのツール。`generate_rounds` は計算だけで、何も保存しない */
 export function registerPatternReaders(server: McpServer, patterns: Patterns): void {
@@ -88,7 +100,7 @@ calculated.parts の stitches は、1 段目から順の目数。size は 1 個�
         const pattern = readSaved(saved.pattern);
         const head = { status, latest, version: saved.version };
         if (part === undefined) {
-          const large = saved.pattern.length > FULL_BYTES;
+          const large = saved.pattern.length > FULL_LENGTH;
           return json({
             ...head,
             ...(large && { note: '大きいので段を省きました。part を指定すると読めます' }),
