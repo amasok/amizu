@@ -173,6 +173,18 @@ test('写真をまとめて登録 → 1 枚足す → 1 枚外す → 作品を�
   await chooser(page).setInputFiles(await picture(page, 'back.jpg', { color: '#2f4b9c' }));
   await expect(thumbnails(page)).toHaveCount(4);
   await page.getByLabel('4 枚目の方向').selectOption('背面');
+  await page.getByLabel('名前', { exact: true }).fill('ペンギンの子');
+  // 作品の保存は済んだのに、応答が届かなかった。押し直すと、写真まで進む
+  await page.route(
+    /\/api\/works\/[^/]+$/,
+    async (route) => {
+      await route.fetch();
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await button(page, '保存する').click();
+  await expect(page.getByRole('alert')).toContainText('つながりませんでした');
   await button(page, '保存する').click();
   await page.getByRole('link', { name: '写真 4 枚をすべて見る' }).click();
 

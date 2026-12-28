@@ -23,9 +23,14 @@ const ROWS = {
 /** 外した印を付ける (行・索引)。作品を消すときも、写真 1 枚ごとに書く */
 export const ROWS_TO_MARK = 2;
 
+type Row = typeof photos.$inferSelect;
+
 const FIELDS = { id: photos.id, view: photos.view, note: photos.note };
+const KEY = { workId: photos.workId, id: photos.id, createdAt: photos.createdAt };
 const stored = isNull(photos.discardAfter);
-const keyOf = (workId: string, id: string) => `${workId}/${id}`;
+/** 時刻も入れる。同じ ID で作り直された写真を、前の写真の片付けが消さないようにするため */
+const keyOf = ({ workId, id, createdAt }: Pick<Row, 'workId' | 'id' | 'createdAt'>) =>
+  `${workId}/${id}/${String(createdAt)}`;
 const at = (workId: string, id: string) => and(eq(photos.workId, workId), eq(photos.id, id));
 
 export interface PhotoStorage {
@@ -51,18 +56,18 @@ export async function photoBody(
   id: string,
 ): Promise<ReadableStream | null> {
   const [row] = await drizzle(d1)
-    .select({ id: photos.id })
+    .select(KEY)
     .from(photos)
     .innerJoin(works, eq(works.id, photos.workId))
     .where(and(at(workId, id), stored));
-  return row ? ((await bucket.get(keyOf(workId, id)))?.body ?? null) : null;
+  return row ? ((await bucket.get(keyOf(row)))?.body ?? null) : null;
 }
 
 /** 1 人の利用者から見た写真。見える作品の写真は、だれが足したものでも直せて外せる */
 export function photoStore(
   { d1, bucket, limit }: PhotoStorage,
   userId: string,
-  now: number,
+  now: () => number,
   takeRows: TakeRows,
 ) {
   const db = drizzle(d1);
@@ -73,7 +78,7 @@ export function photoStore(
       .where(and(eq(works.id, photos.workId), visibleTo(userId))),
   );
   /** 枚数に入れる写真。送っている途中のものも入れ、外したものは入れない */
-  const counted = sql`(${photos.discardAfter} IS NULL OR ${photos.discardAfter} > ${now})`;
+  const counted = () => sql`(${photos.discardAfter} IS NULL OR ${photos.discardAfter} > ${now()})`;
 
   async function find(workId: string, id: string): Promise<Photo | undefined> {
     const rows = await db
@@ -92,11 +97,11 @@ export function photoStore(
     if (!work) return 'not_found';
     const [same] = await db.select({ id: photos.id }).from(photos).where(at(workId, id));
     if (same) return 'conflict';
-    const [now] = await db
+    const [taken] = await db
       .select({ photos: count() })
       .from(photos)
-      .where(and(eq(photos.workId, workId), counted));
-    if (!now || now.photos >= PHOTO_LIMITS.perWork) return 'too_many_photos';
+      .where(and(eq(photos.workId, workId), counted()));
+    if (!taken || taken.photos >= PHOTO_LIMITS.perWork) return 'too_many_photos';
     const [storage] = await db.select({ bytes: photoStorage.bytes }).from(photoStorage);
     return storage && storage.bytes + bytes <= limit ? null : 'storage_full';
   }
@@ -109,7 +114,7 @@ export function photoStore(
         ${row.discardAfter}
       FROM ${works}
       WHERE ${works.id} = ${row.workId} AND ${visibleTo(userId)}
-        AND (SELECT count(*) FROM ${photos} WHERE ${photos.workId} = ${row.workId} AND ${counted})
+        AND (SELECT count(*) FROM ${photos} WHERE ${photos.workId} = ${row.workId} AND ${counted()})
           < ${PHOTO_LIMITS.perWork}
         AND (SELECT bytes FROM photo_storage) + ${row.bytes} <= ${limit}
       ON CONFLICT DO NOTHING
@@ -123,17 +128,17 @@ export function photoStore(
    */
   async function discardDue(): Promise<void> {
     try {
-      const due = lte(photos.discardAfter, now);
+      const due = lte(photos.discardAfter, now());
       const rows = await db
-        .select({ workId: photos.workId, id: photos.id, createdAt: photos.createdAt })
+        .select(KEY)
         .from(photos)
         .where(due)
         .orderBy(photos.discardAfter)
         .limit(DISCARD_AT_ONCE);
       if (rows.length === 0) return;
       if (!(await takeRows(COUNTING + ROWS.discard * rows.length))) return;
-      await bucket.delete(rows.map(({ workId, id }) => keyOf(workId, id)));
-      // 待つ間に同じ ID で作り直された行は、まだ R2 に中身があるので消さない
+      await bucket.delete(rows.map(keyOf));
+      // 待つ間に同じ ID で作り直された行は消さない
       const same = rows.map((row) =>
         and(at(row.workId, row.id), eq(photos.createdAt, row.createdAt)),
       );
@@ -148,9 +153,13 @@ export function photoStore(
     find,
     discardDue,
 
-    /** `find` で見えると確かめた写真の中身 */
-    body: async (workId: string, id: string): Promise<ReadableStream | null> =>
-      (await bucket.get(keyOf(workId, id)))?.body ?? null,
+    async body(workId: string, id: string): Promise<ReadableStream | null> {
+      const [row] = await db
+        .select(KEY)
+        .from(photos)
+        .where(and(at(workId, id), stored, inVisibleWork));
+      return row ? ((await bucket.get(keyOf(row)))?.body ?? null) : null;
+    },
 
     /**
      * 行を作って合計を増やしてから、R2 に書く。途中で止まると、行は `discardAfter` を過ぎるまで残る。
@@ -170,8 +179,9 @@ export function photoStore(
       if (refusal) return refuse(refusal);
       // 途中でやめて行を消す分も、先に使っておく
       if (!(await takeRows(COUNTING + ROWS.reserve + ROWS.discard))) return refuse('daily_limit');
-      const discardAfter = now + UPLOAD_TIME;
-      const row = { workId, id, view, note: '', bytes, createdAt: now, discardAfter };
+      const createdAt = now();
+      const discardAfter = createdAt + UPLOAD_TIME;
+      const row = { workId, id, view, note: '', bytes, createdAt, discardAfter };
       if (!(await reserve(row))) {
         return refuse((await refusalToAdd(workId, id, bytes)) ?? 'conflict');
       }
@@ -179,11 +189,11 @@ export function photoStore(
       const sending = and(at(workId, id), eq(photos.discardAfter, discardAfter));
       /** R2 から消せたら、合計を戻す。消せなければ行を残し、後で片付ける */
       const giveUp = async () => {
-        await bucket.delete(keyOf(workId, id));
+        await bucket.delete(keyOf(row));
         await db.delete(photos).where(sending);
       };
       try {
-        await bucket.put(keyOf(workId, id), jpeg);
+        await bucket.put(keyOf(row), jpeg);
       } catch (error) {
         // 失敗と返っても、書けていることがある
         await giveUp().catch(() => undefined);

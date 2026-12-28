@@ -62,7 +62,6 @@ export async function savePhotos(
     try {
       await api.remove(id);
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'not_found') continue;
       stillThere.push(id);
       failures.push(`写真を外せませんでした。${messageOf(error)}`);
     }
@@ -84,15 +83,14 @@ export async function savePhotos(
         current = { ...current, savedView: current.view };
       }
     } catch (error) {
+      // 前の送信が途中で止まっている。その ID は、片付くまで使えない
+      const stuck = error instanceof ApiError && error.code === 'conflict';
       failures.push(
         current.content
-          ? `${current.fileName} を送れませんでした。${messageOf(error)}`
+          ? `${current.fileName} を送れませんでした。${stuck ? '前の送信が途中で止まっています。' : messageOf(error)}`
           : `写真の方向を変えられませんでした。${messageOf(error)}`,
       );
-      // 前の送信が途中で止まっている。その ID は、片付くまで使えない
-      if (current.content && error instanceof ApiError && error.code === 'conflict') {
-        current = { ...current, id: crypto.randomUUID() };
-      }
+      if (current.content && stuck) current = { ...current, id: crypto.randomUUID() };
     }
     after.push(current);
   }

@@ -202,7 +202,7 @@ function Menu(props: { work: Work; onChange: (work: Work) => void; onClose: () =
   if (asking) {
     const count = work.photos.length;
     return (
-      <Sheet key="delete" label="削除の確認" onClose={onClose}>
+      <Sheet key="delete" label="削除の確認" busy={busy} onClose={onClose}>
         <h2>「{work.name}」を削除しますか</h2>
         <p>{count > 0 && `写真 ${String(count)} 枚もすべて消えます。`}元に戻せません。</p>
         {message && <Alert>{message}</Alert>}
@@ -221,7 +221,7 @@ function Menu(props: { work: Work; onChange: (work: Work) => void; onClose: () =
     );
   }
   return (
-    <Sheet key="menu" label="作品のメニュー" onClose={onClose}>
+    <Sheet key="menu" label="作品のメニュー" busy={busy} onClose={onClose}>
       <Link to={`/works/${work.id}/edit`} className="menu-item">
         <Icon name="edit" />
         <span>
@@ -264,7 +264,7 @@ function Menu(props: { work: Work; onChange: (work: Work) => void; onClose: () =
         </>
       )}
       {message && <Alert>{message}</Alert>}
-      <button type="button" className="button secondary" onClick={onClose}>
+      <button type="button" className="button secondary" disabled={busy} onClick={onClose}>
         閉じる
       </button>
     </Sheet>

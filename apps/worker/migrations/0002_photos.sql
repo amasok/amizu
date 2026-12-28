@@ -1,4 +1,4 @@
--- 写真の行。中身は R2 の <work_id>/<id> にある。
+-- 写真の行。中身は R2 の <work_id>/<id>/<created_at> にある。
 -- 主キーを作品の ID から始めて、索引を増やさずに作品ごとに読む
 CREATE TABLE photos (
   work_id TEXT NOT NULL,

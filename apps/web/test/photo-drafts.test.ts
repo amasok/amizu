@@ -75,17 +75,16 @@ describe('写真を送る', () => {
     expect(again.calls).toEqual(['remove old', 'add a']);
   });
 
-  it('もう外れている写真は、外せたことにする', async () => {
-    const { api } = server({ 'remove old': new ApiError('not_found') });
-    const result = await savePhotos({ photos: [], removed: ['old'] }, api, quiet);
-    expect(result).toEqual({ drafts: { photos: [], removed: [] }, failures: [] });
-  });
-
   it('前の送信が途中で止まった ID は使わず、次は新しい ID で送る', async () => {
     const { api } = server({ 'add a': new ApiError('conflict') });
-    const { drafts } = await savePhotos({ photos: [added('a')], removed: [] }, api, quiet);
+    const { drafts, failures } = await savePhotos(
+      { photos: [added('a')], removed: [] },
+      api,
+      quiet,
+    );
     expect(drafts.photos[0]).toMatchObject({ fileName: 'a.jpg', view: 'front' });
     expect(drafts.photos[0]?.id).not.toBe('a');
+    expect(failures).toEqual(['a.jpg を送れませんでした。前の送信が途中で止まっています。']);
   });
 
   it('届いていた写真の方向が違えば、直す', async () => {

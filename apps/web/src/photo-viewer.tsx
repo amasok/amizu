@@ -178,7 +178,7 @@ function DetailsSheet(props: {
     }
   };
   return (
-    <Sheet label="写真の方向とメモ" onClose={props.onClose}>
+    <Sheet label="写真の方向とメモ" busy={busy} onClose={props.onClose}>
       <form onSubmit={(event) => void submit(event)}>
         <fieldset>
           <legend>写真の方向</legend>
@@ -208,7 +208,7 @@ function DetailsSheet(props: {
         <button type="submit" className="button" disabled={busy}>
           保存する
         </button>
-        <button type="button" className="button secondary" onClick={props.onClose}>
+        <button type="button" className="button secondary" disabled={busy} onClick={props.onClose}>
           やめる
         </button>
       </form>
@@ -236,7 +236,7 @@ function RemoveSheet(props: {
     }
   };
   return (
-    <Sheet label="写真を外す確認" onClose={props.onClose}>
+    <Sheet label="写真を外す確認" busy={busy} onClose={props.onClose}>
       <h2>この写真を外しますか</h2>
       <p>元に戻せません。</p>
       {message && <Alert>{message}</Alert>}

@@ -62,6 +62,10 @@ export const toForm = (work: Work): FormValues => ({
 /** 入力の間違い。画面に出す文 */
 export class FormError extends Error {}
 
+/** 保存してある作品の欄が、送る欄と同じか */
+export const isSaved = (work: Work, fields: WorkFields) =>
+  JSON.stringify(toFields(toForm(work))) === JSON.stringify(fields);
+
 /** 送る形にする。間違いがあれば FormError を投げる */
 export function toFields(values: FormValues): WorkFields {
   if (values.name.trim() === '') throw new FormError('名前を入れてください。');

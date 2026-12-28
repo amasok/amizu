@@ -46,7 +46,7 @@ export function createApp(
     const userId = await userIdOf(DB, email, time);
     const take = (rows: number) => takeRows(DB, Number(DAILY_ROW_LIMIT), time, rows);
     const storage = { d1: DB, bucket: PHOTOS, limit: Number(PHOTO_STORAGE_LIMIT) };
-    const photos = photoStore(storage, userId, time, take);
+    const photos = photoStore(storage, userId, now, take);
     c.set('photos', photos);
     c.set('works', workStore(DB, userId, time, take, photos.discardDue));
     return next();

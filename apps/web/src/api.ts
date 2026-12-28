@@ -101,6 +101,11 @@ export const changePhoto = async (
   id: string,
   details: PhotoDetails,
 ): Promise<Photo> => photoSchema.parse(await request('PATCH', photoAt(workId, id), details));
+/** もう外れていれば、外せたことにする。応答が届かずに送り直すことがあるため */
 export const removePhoto = async (workId: string, id: string): Promise<void> => {
-  await request('DELETE', photoAt(workId, id));
+  try {
+    await request('DELETE', photoAt(workId, id));
+  } catch (error) {
+    if (!(error instanceof ApiError && error.code === 'not_found')) throw error;
+  }
 };

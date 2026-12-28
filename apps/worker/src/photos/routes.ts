@@ -14,9 +14,10 @@ export function photosRoutes() {
   app.get(path, async (c) => {
     const { workId, id } = c.req.param();
     // 見えるかは毎回確かめる。中身は変わらないので、同じ写真を送り直すことだけを省く
-    if (!(await c.var.photos.find(workId, id))) return failure(c, 404, 'not_found');
     const cache = { 'Cache-Control': 'private, no-cache', ETag: `"${id}"` };
-    if (c.req.header('If-None-Match') === cache.ETag) return c.body(null, 304, cache);
+    if (c.req.header('If-None-Match') === cache.ETag && (await c.var.photos.find(workId, id))) {
+      return c.body(null, 304, cache);
+    }
     return jpeg(c, await c.var.photos.body(workId, id), cache);
   });
 

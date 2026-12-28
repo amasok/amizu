@@ -3,6 +3,7 @@ import { LIMITS } from '@amizu/contract';
 import { type SubmitEvent, useState } from 'react';
 import {
   addPhoto,
+  ApiError,
   changePhoto,
   createWork,
   getWork,
@@ -17,6 +18,7 @@ import {
   FormError,
   type FormValues,
   hasYarn,
+  isSaved,
   toFields,
   toForm,
 } from './form-values.ts';
@@ -68,8 +70,8 @@ export function EditWork({ id, details }: { id: string; details: boolean }) {
 }
 
 function EditForm({ work, details }: { work: Work; details: boolean }) {
-  // 写真だけが送れずに保存し直すときは、さっき保存した版から続ける
-  const [version, setVersion] = useState(work.version);
+  /** 最後に保存できた中身。写真だけを送り直すときに、作品を二重に書かないために持つ */
+  const [saved, setSaved] = useState(work);
   const detail = `/works/${work.id}`;
   return (
     <WorkForm
@@ -83,8 +85,16 @@ function EditForm({ work, details }: { work: Work; details: boolean }) {
       submitLabel="保存する"
       savedText="写真のほかは保存しました。"
       save={async (fields) => {
-        const saved = await updateWork(work.id, { ...fields, version });
-        setVersion(saved.version);
+        if (isSaved(saved, fields)) return;
+        try {
+          setSaved(await updateWork(work.id, { ...fields, version: saved.version }));
+        } catch (error) {
+          if (!(error instanceof ApiError && error.code === 'conflict')) throw error;
+          // 前の保存が済んで、応答だけが届かなかったのなら、そのまま続ける
+          const now = await getWork(work.id);
+          if (!isSaved(now, fields)) throw error;
+          setSaved(now);
+        }
       }}
       onSaved={() => {
         goBack(detail);
