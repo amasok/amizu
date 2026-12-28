@@ -70,6 +70,9 @@ test('ログインから時間がたっていたら、し直した後にその�
     { times: 1 },
   );
   await page.getByLabel('名前', { exact: true }).fill('ためし用');
+  await page.route('**/api/tokens', (route) => route.abort(), { times: 1 });
+  await button(page, 'トークンを作る').click();
+  await expect(page.getByRole('alert')).toContainText('同じ名前のものができていたら');
   await button(page, 'トークンを作る').click();
   await expect(page.getByRole('dialog')).toContainText('もう一度ログインしてください');
   await enterByCode(page, 'agent-2@example.com');

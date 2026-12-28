@@ -41,7 +41,10 @@ function NewToken({ onCreated }: { onCreated: (token: CreatedToken) => void }) {
     try {
       onCreated(await create());
     } catch (error) {
-      setMessage(messageOf(error));
+      // 作った後に応答だけが届かなかったトークンは、だれにも値が分からないまま残る
+      const unsure = error instanceof ApiError && error.code === 'offline';
+      const left = '設定の一覧に同じ名前のものができていたら、止めてください。';
+      setMessage(messageOf(error) + (unsure ? left : ''));
       setBusy(false);
     }
   };

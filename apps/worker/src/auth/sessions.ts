@@ -99,7 +99,10 @@ export async function endSession(env: Env, token: string, now: number): Promise<
   await removal(env.DB, tokenHash);
 }
 
-/** 同じ人の、ほかの端末のセッションを全部消す。ログアウトと同じく、枠を使い切っていても必ず行う */
+/**
+ * 同じ人の、ほかの端末のセッションを全部消す。ログアウトと同じく、枠を使い切っていても必ず行う。
+ * 数えた後にログインしたものも消す。その 1 行は、ログインのときに数えてある (ROWS_TO_START)
+ */
 export async function endOtherSessions(
   env: Env,
   { userId, tokenHash }: ActiveSession,
