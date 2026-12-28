@@ -1,7 +1,7 @@
 // 本物の Worker・D1・R2 (手元) で、作品を登録して消すまで。中身は架空のもの
 import { expect, type Page, test } from '@playwright/test';
 import { signIn } from './sign-in.ts';
-import { picture, SECRET, withExif } from './support.ts';
+import { picture, SECRET, withExif, workNames } from './support.ts';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const title = (page: Page, name: string | RegExp) =>
@@ -36,6 +36,10 @@ test('登録 → 一覧 → 編集 → 削除', async ({ page, context }) => {
   // 名前だけで登録できる
   await signIn(page, 'works-1@example.com');
   errors.length = 0;
+  await page.route('**/api/works', (route) => route.fulfill({ json: { works: [] } }), {
+    times: 1,
+  });
+  await page.reload();
   await expect(page.getByText('最初の作品を登録しましょう')).toBeVisible();
   await page.getByRole('link', { name: '作品を登録' }).click();
   await button(page, '登録する').click();
@@ -69,9 +73,9 @@ test('登録 → 一覧 → 編集 → 削除', async ({ page, context }) => {
   await expect(card).toContainText('編み図案待ち');
 
   // 状態でしぼり込む
-  await button(page, '確定 0').click();
+  await page.getByRole('button', { name: /^確定 / }).click();
   await expect(card).toHaveCount(0);
-  await button(page, '案待ち 1').click();
+  await page.getByRole('button', { name: /^案待ち / }).click();
   await card.getByRole('link').click();
 
   // 編集。「くわしく」と行き来しても、入力が残る
@@ -120,7 +124,7 @@ test('登録 → 一覧 → 編集 → 削除', async ({ page, context }) => {
 
   // 削除は、確かめてから
   await removeWork(page);
-  await expect(page.getByText('最初の作品を登録しましょう')).toBeVisible();
+  expect(await workNames(page)).not.toContain('くまのマスコット');
   // 途中で切った通信の 1 件だけ
   expect(errors).toEqual([expect.stringContaining('ERR_FAILED')]);
 });

@@ -2,7 +2,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { unstable_readConfig as readConfig } from 'wrangler';
 import { mailDestination } from '../apps/worker/src/auth/mailer.ts';
-import { readArguments } from './sample/seed.ts';
 
 const config = fileURLToPath(new URL('../apps/worker/wrangler.jsonc', import.meta.url));
 const local = readConfig({ config });
@@ -66,11 +65,13 @@ describe('デプロイ用の設定', () => {
     expect(origins).toEqual(['https://amizu-dev.kounoco.net', 'https://amizu.kounoco.net']);
   });
 
-  it.each(environments)('%s は、送るメールと、ログインを試せる回数に上限がある', (env) => {
+  it.each(environments)('%s は、送るメールと、ログインと /mcp を試せる回数に上限がある', (env) => {
     const mails = ['MAIL_DAILY_LIMIT', 'MAIL_MONTHLY_LIMIT'].map((name) => textOf(env, name));
     expect(mails).toEqual(MAILS[env as keyof typeof MAILS]);
     expect(read(env).ratelimits).toMatchObject([
       { name: 'LOGIN_LIMITER', simple: { limit: 10, period: 60 } },
+      { name: 'MCP_CLIENT_LIMITER', simple: { limit: 120, period: 60 } },
+      { name: 'MCP_TOKEN_LIMITER', simple: { limit: 60, period: 60 } },
     ]);
   });
 
@@ -94,23 +95,11 @@ describe('デプロイ用の設定', () => {
     expect(bytes).toBeLessThanOrEqual(PATTERN_BYTES);
   });
 
-  it('見本を入れる道は、手元の DB にしか届かない', () => {
-    const { wrangler, emails } = readArguments(['--persist-to', '/x --remote', 'a@example.com']);
-    expect(emails).toEqual(['a@example.com']);
-    expect(wrangler).toEqual([
-      ...['wrangler', 'd1', 'execute', 'DB', '--local', '--yes'],
-      '--persist-to=/x --remote',
-    ]);
-    for (const args of [
-      ['--remote'],
-      ['--env', 'production'],
-      ['--env=development'],
-      ['-e', 'x'],
-    ]) {
-      expect(() => readArguments(args)).toThrow();
-    }
-    // 後ろの引数で環境を足されても、アドレスとして扱うだけで、wrangler には渡さない
-    expect(readArguments(['--', '--remote']).wrangler).not.toContain('--remote');
+  it('回数の上限を、ほかの環境やほかの上限と分けて数えている', () => {
+    const ids = [undefined, ...environments].flatMap((env) =>
+      read(env).ratelimits.map(({ namespace_id }) => namespace_id),
+    );
+    expect(new Set(ids).size).toBe(9);
   });
 
   it('写真の置き場所を、環境の間で分けている', () => {

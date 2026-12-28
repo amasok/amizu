@@ -7,8 +7,8 @@
 - [x] 1-1 土台 (workspaces、CI、Worker、D1、利用者の確かめ) と、作品の登録・一覧・詳細・編集・削除、公開範囲、書き込みの上限
 - [x] 1-2 写真 (端末での縮小、R2、容量の上限、署名付き URL)
 - [x] 1-3 ログイン (メールの番号とパスキー) と設定
-- [ ] 1-4 MCP のトークンと、読むだけのツール (`list_works`・`get_work`・`get_photo`)
-- [ ] 1-5 デプロイ。クラウドのエージェントが、写真を URL と画像のどちらで読めるかを確かめる
+- [x] 1-4 MCP のトークンと、読むだけのツール (`list_works`・`get_work`・`get_photo`)
+- [ ] 1-5 デプロイ。クラウドのエージェントが、写真を URL と画像のどちらで読めるかを確かめる。`get_photo` が CPU 時間 (10 ms) に収まるかも見る
 
 ## 段階 2: 編み図データと編み図表
 
@@ -17,7 +17,7 @@
 
 ## 段階 3: MCP の書き込み
 
-- [ ] 3-1 `get_pattern`・`edit_pattern`・`set_status`
+- [ ] 3-1 `get_pattern`・`edit_pattern`・`set_status`、`write` のトークン
 - [ ] 3-2 `generate_rounds` と寸法の計算
 
 ## 段階 4: 3D

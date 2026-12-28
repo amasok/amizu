@@ -9,6 +9,7 @@ import { goTo } from './path.ts';
 import { momentText } from './pattern-text.ts';
 import { PatternView } from './pattern-view.tsx';
 import { Sheet } from './sheet.tsx';
+import { useCopy } from './use-copy.ts';
 import { useLoaded } from './use-loaded.ts';
 import { useMounted } from './use-mounted.ts';
 import { useWide } from './use-wide.ts';
@@ -190,21 +191,13 @@ function Photos({ work: { id, photos } }: { work: Work }) {
 }
 
 function AskAgent({ name }: { name: string }) {
-  const [message, setMessage] = useState('');
+  const { message, copy } = useCopy();
   const text = `amizu の「${name}」の編み図を作って`;
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setMessage('コピーしました。');
-    } catch {
-      setMessage('コピーできませんでした。上の文を選んでコピーしてください。');
-    }
-  };
   return (
     <section className="band">
       <h2>エージェントに頼む</h2>
       <p className="quote">{text}</p>
-      <button type="button" className="button" onClick={() => void copy()}>
+      <button type="button" className="button" onClick={() => void copy(text)}>
         <Icon name="copy" />
         頼む文をコピー
       </button>

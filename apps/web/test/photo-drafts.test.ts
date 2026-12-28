@@ -40,8 +40,11 @@ function server(failing: Record<string, ApiError> = {}) {
 const quiet = () => undefined;
 
 describe('写真を送る', () => {
-  it('ログインが切れたままなら、残りは送らずに残し、知らせは 1 つにする', async () => {
-    const expired = new ApiError('unauthorized');
+  it.each([
+    ['ログインが切れたまま', 'unauthorized'],
+    ['別の人に替わっている', 'other_user'],
+  ] as const)('%sなら、残りは送らずに残し、知らせは 1 つにする', async (_name, code) => {
+    const expired = new ApiError(code);
     const { api, calls } = server({ 'add a': expired });
     const drafts = { photos: [added('a'), added('b'), added('c')], removed: [] };
     const result = await savePhotos(drafts, api, quiet);

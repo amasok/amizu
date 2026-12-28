@@ -1,20 +1,18 @@
-import type { Health } from '@amizu/contract';
+import { type Health, USER_HEADER } from '@amizu/contract';
 import { Hono } from 'hono';
 import { defineMiddleware } from 'hono/handler';
 import { sessionToken } from '../auth/cookies.ts';
 import { accountRoutes, loginRoutes, type LoginTools } from '../auth/routes.ts';
 import { findSession } from '../auth/sessions.ts';
-import { takeRows } from '../db/daily-usage.ts';
+import { mcpRoutes } from '../mcp/routes.ts';
 import { patternsRoutes } from '../patterns/routes.ts';
-import { patternStore } from '../patterns/store.ts';
 import { photosRoutes, signedPhotosRoutes } from '../photos/routes.ts';
-import { photoStore } from '../photos/store.ts';
+import { tokensRoutes } from '../tokens/routes.ts';
 import { worksRoutes } from '../works/routes.ts';
-import { workStore } from '../works/store.ts';
 import { apiHeaders } from './api-headers.ts';
 import { failure } from './failure.ts';
 import { limitBody, ownRequest } from './guards.ts';
-import type { SignedInEnv } from './signed-in.ts';
+import { type SignedInEnv, storesFor } from './signed-in.ts';
 
 const TOOLS: LoginTools = {
   now: Date.now,
@@ -34,31 +32,33 @@ export function createApp(tools: LoginTools = TOOLS) {
 
   /** だれの要求かを確かめ、その人から見た作品と写真を渡す。確かめられなければ断る */
   const signedIn = defineMiddleware<SignedInEnv>(async (c, next) => {
-    const { DB, DAILY_ROW_LIMIT, PHOTOS, PHOTO_STORAGE_LIMIT, PATTERN_STORAGE_LIMIT } = c.env;
-    const time = now();
-    const session = await findSession(c.env, sessionToken(c), time);
+    const session = await findSession(c.env, sessionToken(c), now());
     if (!session) return failure(c, 401, 'unauthorized');
-    const { userId } = session;
-    const take = (rows: number) => takeRows(DB, Number(DAILY_ROW_LIMIT), time, rows);
-    const storage = { d1: DB, bucket: PHOTOS, limit: Number(PHOTO_STORAGE_LIMIT) };
-    const photos = photoStore(storage, userId, now, take);
+    // 画面が思っている人と違えば断る。写真を読むだけの <img> は、ヘッダを付けられない
+    const expected = c.req.header(USER_HEADER);
+    const reads = c.req.method === 'GET' && expected === undefined;
+    if (!reads && expected !== session.userId) return failure(c, 409, 'other_user');
+    const author = { userId: session.userId, tokenId: null };
+    const { photos, works, patterns } = storesFor(c.env, author, now);
     c.set('session', session);
     c.set('photos', photos);
-    const patterns = { d1: DB, limit: Number(PATTERN_STORAGE_LIMIT) };
-    c.set('patterns', patternStore(patterns, { userId, tokenId: null }, now, take));
-    c.set('works', workStore(DB, userId, time, take, photos.discardDue));
+    c.set('works', works);
+    c.set('patterns', patterns);
     return next();
   });
 
   app.route('/api', loginRoutes(tools));
-  for (const path of ['/api/session', '/api/settings', '/api/passkeys/*', '/api/works/*']) {
-    app.use(path, signedIn);
+  for (const path of ['session', 'sessions/*', 'settings', 'passkeys/*', 'tokens/*', 'works/*']) {
+    app.use(`/api/${path}`, signedIn);
   }
   app.route('/api', accountRoutes(now));
+  app.route('/api/tokens', tokensRoutes(now));
   app.route('/api/works', worksRoutes());
   app.route('/api/works', photosRoutes());
   app.route('/api/works', patternsRoutes());
 
+  // この 2 つは、ログインの Cookie を見ない
+  app.route('/mcp', mcpRoutes(now));
   app.route('/photos', signedPhotosRoutes(now));
 
   app.notFound((c) => failure(c, 404, 'not_found'));

@@ -1,4 +1,5 @@
 import { MaterialsPage } from './materials.tsx';
+import { ConnectAgent } from './connect-agent.tsx';
 import { Header, Link } from './parts.tsx';
 import { usePath } from './path.ts';
 import { PhotoViewer } from './photo-viewer.tsx';
@@ -26,6 +27,7 @@ function Page() {
   if (path === '/') return <WorkList />;
   if (path === '/settings') return <Settings />;
   if (path === '/settings/passkey') return <SettingsPasskey />;
+  if (path === '/settings/agent') return <ConnectAgent />;
   // 「くわしく」へ移っても、同じ部品のままにして、入力を保つ
   const create = NEW.exec(path);
   if (create) return <NewWork details={create[1] !== undefined} />;

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { tokenSchema } from './tokens.ts';
 
 export const LOGIN = {
   codeDigits: 6,
@@ -6,7 +7,7 @@ export const LOGIN = {
   codeMinutes: 10,
   /** 1 人が登録できるパスキー */
   passkeys: 10,
-  /** ログインしてから、パスキーを足せる時間 */
+  /** ログインしてから、パスキーとトークンを足せる時間 */
   freshMinutes: 10,
 } as const;
 
@@ -72,7 +73,14 @@ export const passkeySchema = z.object({
 });
 export type Passkey = z.infer<typeof passkeySchema>;
 
+/**
+ * 画面が思っている利用者の ID を入れるヘッダ。書き込みには必ず付ける。
+ * 別のタブで人が替わったときに、前の人の画面から、新しい人として書かないようにするため
+ */
+export const USER_HEADER = 'Amizu-User';
+
 export const sessionSchema = z.object({
+  userId: z.string(),
   email: z.string(),
   hasPasskey: z.boolean(),
 });
@@ -80,6 +88,7 @@ export type Session = z.infer<typeof sessionSchema>;
 
 export const settingsSchema = z.object({
   email: z.string(),
+  tokens: z.array(tokenSchema),
   passkeys: z.array(passkeySchema),
   /** アプリ全体の、写真の合計と上限 (バイト) */
   photoStorage: z.object({ used: z.number(), limit: z.number() }),

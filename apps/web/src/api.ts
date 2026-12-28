@@ -2,6 +2,9 @@ import {
   type AddChallenge,
   addChallengeSchema,
   type AddPasskey,
+  type CreatedToken,
+  createdTokenSchema,
+  type CreateToken,
   type CreateWork,
   type ErrorCode,
   errorSchema,
@@ -21,11 +24,13 @@ import {
   sessionSchema,
   type Settings,
   settingsSchema,
+  TOKEN,
   type UpdateWork,
   type Version,
   VERSION_LIMITS,
   versionListSchema,
   versionSchema,
+  USER_HEADER,
   type Visibility,
   type Work,
   workListSchema,
@@ -58,6 +63,9 @@ const MESSAGES: Record<Failure, string> = {
   invalid_passkey: 'このパスキーは使えませんでした。メールの番号でログインしてください。',
   login_again: 'ログインしてから時間がたっています。もう一度ログインしてください。',
   too_many_passkeys: `パスキーは、1 人 ${String(LOGIN.passkeys)} 個までです。使わないものを外してください。`,
+  too_many_tokens: `つなげるエージェントは、1 人 ${String(TOKEN.perPerson)} つまでです。使わないものを止めてください。`,
+  other_user:
+    '別のタブで、ほかの人がログインしました。ここからは保存していません。元の人でログインし直すか、入力を控えてから画面を読み込み直してください。',
   login_limit:
     '今日ログインの手続きに使える量を、全員の合計で使い切りました。朝 9 時を過ぎてから、もう一度試してください。',
   too_many_requests: '続けて試しすぎています。1 分ほど待ってから、もう一度試してください。',
@@ -77,8 +85,15 @@ export class ApiError extends Error {
 export const messageOf = (error: unknown) =>
   error instanceof ApiError ? error.message : MESSAGES.internal_error;
 
-/** ログインが切れたときに、ログインの画面を出す。ログインできたら true */
-type AskLogin = () => Promise<boolean>;
+/** ログインが切れたか、別のタブで人が替わっていた */
+const LOST = ['unauthorized', 'other_user'] as const;
+export type Lost = (typeof LOST)[number];
+/** この画面の人としては、もう何も送れないか */
+export const lostBy = (error: unknown): Lost | undefined =>
+  error instanceof ApiError ? LOST.find((code) => code === error.code) : undefined;
+
+/** この画面の人として送れなくなったときに、ログインの画面を出す。同じ人でログインできたら true */
+type AskLogin = (why: Lost) => Promise<boolean>;
 const cannotAsk: AskLogin = () => Promise.resolve(false);
 let askLogin = cannotAsk;
 /** 画面が出ている間だけ登録する。返す関数で外す */
@@ -89,16 +104,31 @@ export function onLoggedOut(ask: AskLogin): () => void {
   };
 }
 
+/**
+ * この画面を開いている人。初めにログインした人のまま変えない。
+ * 人が替わるときは画面ごと読み込み直すので、前の人の操作が残っていても、新しい人としては送られない
+ */
+let user: string | undefined;
+function readSession(content: unknown): Session {
+  const session = sessionSchema.parse(content);
+  user ??= session.userId;
+  return session;
+}
+
 /** @param body Blob は JPEG として、ほかは JSON で送る */
 async function send(method: string, path: string, body?: unknown): Promise<unknown> {
   let response: Response;
+  const headers = {
+    ...(user !== undefined && { [USER_HEADER]: user }),
+    ...(body !== undefined && {
+      'Content-Type': body instanceof Blob ? 'image/jpeg' : 'application/json',
+    }),
+  };
   try {
     response = await fetch(`/api${path}`, {
       method,
-      ...(body !== undefined && {
-        headers: { 'Content-Type': body instanceof Blob ? 'image/jpeg' : 'application/json' },
-        body: body instanceof Blob ? body : JSON.stringify(body),
-      }),
+      headers,
+      ...(body !== undefined && { body: body instanceof Blob ? body : JSON.stringify(body) }),
     });
   } catch {
     throw new ApiError('offline');
@@ -114,8 +144,8 @@ async function request(method: string, path: string, body?: unknown): Promise<un
   try {
     return await send(method, path, body);
   } catch (error) {
-    if (!(error instanceof ApiError && error.code === 'unauthorized')) throw error;
-    if (!(await askLogin())) throw error;
+    const why = lostBy(error);
+    if (!why || !(await askLogin(why))) throw error;
     return send(method, path, body);
   }
 }
@@ -123,7 +153,7 @@ async function request(method: string, path: string, body?: unknown): Promise<un
 /** ログインしていなければ null */
 export async function getSession(): Promise<Session | null> {
   try {
-    return sessionSchema.parse(await send('GET', '/session'));
+    return readSession(await send('GET', '/session'));
   } catch (error) {
     if (error instanceof ApiError && error.code === 'unauthorized') return null;
     throw error;
@@ -133,11 +163,11 @@ export const requestCode = async (email: string): Promise<void> => {
   await send('POST', '/login/code', { email });
 };
 export const checkCode = async (email: string, code: string): Promise<Session> =>
-  sessionSchema.parse(await send('POST', '/login/code/check', { email, code }));
+  readSession(await send('POST', '/login/code/check', { email, code }));
 export const loginChallenge = async (): Promise<LoginChallenge> =>
   loginChallengeSchema.parse(await send('POST', '/login/passkey/challenge', {}));
 export const passkeyLogin = async (assertion: PasskeyLogin): Promise<Session> =>
-  sessionSchema.parse(await send('POST', '/login/passkey', assertion));
+  readSession(await send('POST', '/login/passkey', assertion));
 export const logout = async (): Promise<void> => {
   await send('POST', '/logout', {});
 };
@@ -150,6 +180,12 @@ export const addPasskey = async (passkey: AddPasskey): Promise<void> => {
   await request('POST', '/passkeys', passkey);
 };
 export const removePasskey = (id: string): Promise<void> => remove(`/passkeys/${id}`);
+export const createToken = async (fields: CreateToken): Promise<CreatedToken> =>
+  createdTokenSchema.parse(await request('POST', '/tokens', fields));
+export const revokeToken = (id: string): Promise<void> => remove(`/tokens/${id}`);
+export const logoutOthers = async (): Promise<void> => {
+  await request('DELETE', '/sessions/others');
+};
 
 /** 応答が届かずに送り直すことがあるので、もう無ければ、消せたことにする */
 async function remove(path: string): Promise<void> {

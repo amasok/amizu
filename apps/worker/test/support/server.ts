@@ -1,4 +1,11 @@
-import { type Photo, photoSchema, type PhotoView, type Work, workSchema } from '@amizu/contract';
+import {
+  type Photo,
+  photoSchema,
+  type PhotoView,
+  USER_HEADER,
+  type Work,
+  workSchema,
+} from '@amizu/contract';
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { createApp } from '../../src/app/create-app.ts';
@@ -68,10 +75,11 @@ export class Server {
     return { response, finished: waitOnExecutionContext(context) };
   }
 
-  /** ログインを済ませた人の Cookie */
-  async signIn(email: string): Promise<string> {
+  /** ログインを済ませた人のブラウザが送るヘッダ */
+  async signIn(email: string): Promise<{ Cookie: string; [USER_HEADER]: string }> {
     const userId = await addUser(env.DB, email, this.time);
-    return `${SESSION}=${await startSession(env.DB, userId, undefined, this.time)}`;
+    const session = await startSession(env.DB, userId, undefined, this.time);
+    return { Cookie: `${SESSION}=${session}`, [USER_HEADER]: userId };
   }
 
   person(email: string): Person {
@@ -96,7 +104,7 @@ export function jpeg(bytes = 100, fill = 0): Uint8Array<ArrayBuffer> {
 export class Person {
   private readonly server: Server;
   private readonly email: string;
-  private cookie: Promise<string> | undefined;
+  private signedIn: ReturnType<Server['signIn']> | undefined;
 
   constructor(server: Server, email: string) {
     this.server = server;
@@ -104,15 +112,15 @@ export class Person {
   }
 
   /** 初めて使うときに、ログインを済ませておく */
-  signIn(): Promise<string> {
-    return (this.cookie ??= this.server.signIn(this.email));
+  signIn(): ReturnType<Server['signIn']> {
+    return (this.signedIn ??= this.server.signIn(this.email));
   }
 
   async send(method: string, path = '', body?: unknown, headers: Record<string, string> = {}) {
     return this.server.fetch(`/api/works${path}`, {
       method,
       headers: {
-        Cookie: await this.signIn(),
+        ...(await this.signIn()),
         ...(method !== 'GET' && { Origin: ORIGIN, 'Content-Type': 'application/json' }),
         ...headers,
       },
@@ -168,6 +176,7 @@ type Table =
   | 'email_codes'
   | 'sessions'
   | 'passkeys'
+  | 'tokens'
   | 'used_challenges'
   | 'login_counts';
 
