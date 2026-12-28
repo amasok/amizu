@@ -336,17 +336,17 @@ export type Paint = (round: number, place: number) => readonly [number, number, 
 interface SurfaceOptions {
   /** 編み地の外側の面から、外へ何 mm 動かすか */
   offset: number;
+  /** 1 段を、まわりに何枚に分けるか */
+  around: number;
   seam: number;
   paint: Paint;
   /** 面を張らない段 */
   skip?: ReadonlySet<number>;
 }
 
-const AROUND = 48;
-
 /** 部品の輪郭の面。段の境目で色がにじまないように、段ごとに点を分ける */
 export function surfaceGeometry(shape: PartShape, options: SurfaceOptions): BufferGeometry {
-  const { offset, seam, paint, skip } = options;
+  const { offset, around, seam, paint, skip } = options;
   const positions: number[] = [];
   const normals: number[] = [];
   const colors: number[] = [];
@@ -383,8 +383,8 @@ export function surfaceGeometry(shape: PartShape, options: SurfaceOptions): Buff
       const below = rings[i];
       if (below === undefined || skip?.has(i + 1)) return;
       const start = positions.length / 3;
-      for (let j = 0; j <= AROUND; j += 1) {
-        const u = j / AROUND;
+      for (let j = 0; j <= around; j += 1) {
+        const u = j / around;
         const color = paint(i + 1, (u - seam + 1) % 1);
         for (const [ring, at] of [[below, i] as const, [above, i + 1] as const]) {
           const { x, z, out } = ringPoint(ring, u);
@@ -395,7 +395,7 @@ export function surfaceGeometry(shape: PartShape, options: SurfaceOptions): Buff
           put([x + out[0] * inward, ring.y - dr * offset, z + out[2] * inward], normal, color);
         }
       }
-      quad(start, AROUND, true);
+      quad(start, around, true);
     });
     return build(positions, normals, index, colors);
   }
@@ -410,8 +410,8 @@ export function surfaceGeometry(shape: PartShape, options: SurfaceOptions): Buff
     const lower = { ...above, y: below.y };
     for (const side of [1, -1] as const) {
       const start = positions.length / 3;
-      for (let j = 0; j <= AROUND; j += 1) {
-        const u = j / AROUND - 0.5;
+      for (let j = 0; j <= around; j += 1) {
+        const u = j / around - 0.5;
         const place = reversed ? u + 0.5 : 0.5 - u;
         const color = paint(i + 1, Math.min(Math.max(place, 0), 0.9999));
         for (const row of [lower, above]) {
@@ -419,7 +419,7 @@ export function surfaceGeometry(shape: PartShape, options: SurfaceOptions): Buff
           put([x, y, side * half], [0, 0, side], color);
         }
       }
-      quad(start, AROUND, side === -1);
+      quad(start, around, side === -1);
     }
     // 左右の端の厚み
     for (const u of [-0.5, 0.5]) {

@@ -183,4 +183,7 @@ test('上限を超える編み図は、輪郭だけにして知らせる', async
   await expect(page.getByRole('main')).toContainText('輪郭だけを出しています');
   await button(page, '記号').click();
   await expect(page.getByRole('main')).not.toContainText('目を押すと');
+  await button(page, '部品の色').click();
+  await button(page, '耳').click();
+  await expect(page.getByRole('region', { name: '選んだ部品' })).toContainText('2 個、200 段');
 });

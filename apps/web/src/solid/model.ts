@@ -17,11 +17,13 @@ import {
   InstancedMesh,
   type Material,
   Matrix4,
+  Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
   MeshPhongMaterial,
   Quaternion,
   type Raycaster,
+  Sphere,
   Vector3,
 } from 'three';
 import { accessoryGeometry, colorOf, inkOf, partColor, SHINY } from './accessories.ts';
@@ -47,6 +49,11 @@ export interface Hit {
   stitch: number | null;
 }
 
+/** 隠れたかを調べるのに使ってよい手間。残りの三角の数 */
+export interface Effort {
+  left: number;
+}
+
 /** 立体 1 つ。描く道具 (renderer) には触らない */
 export interface Model {
   root: Group;
@@ -55,13 +62,18 @@ export interface Model {
   /** `part` を選ぶと、ほかの部品を薄くする */
   show: (mode: Mode, part: string | null) => void;
   hit: (ray: Raycaster) => Hit | null;
-  /** `point` を通る `ray` で、その手前に部品があるか。`except` の部品は数えない */
-  isHidden: (ray: Raycaster, point: Vec3, except: number | null) => boolean;
+  /**
+   * `point` を通る `ray` で、その手前に部品があるか。`except` の部品は数えない。
+   * `effort` を使い切ったら、調べずに隠れたことにする
+   */
+  isHidden: (ray: Raycaster, point: Vec3, except: number | null, effort: Effort) => boolean;
   dispose: () => void;
 }
 
 /** これより目が少なければ、1 目を細かく描く */
 const FINE = 6_000;
+/** 輪郭の面の、三角の数の目安 */
+const TRIANGLES = 3_000_000;
 const FADED = new Color('#dfe3f2');
 const CHANGE = new Color('#a8264a');
 
@@ -134,6 +146,13 @@ export function buildModel(pattern: Pattern, assembly: Assembly): Model {
   const edgeMaterial = use(new MeshBasicMaterial({ side: BackSide, color: '#aab5de' }));
   const edge = Math.max(0.35, Math.hypot(assembly.size.width, assembly.size.height) * 0.004);
 
+  // 段と個数が多いときは、1 段を分ける数を減らして、描く三角を増やしすぎない
+  const strips = pieces.reduce((sum, piece) => {
+    const shape = shapes[piece.shape];
+    return sum + (shape?.form === 'sheet' ? 2 * shape.rows.length : (shape?.rings.length ?? 0));
+  }, 0);
+  const around = Math.min(Math.max(Math.floor(TRIANGLES / 2 / Math.max(strips, 1)), 8), 48);
+
   const poses = pieces.map(({ position, quaternion }) => poseOf(position, quaternion));
 
   /** 部品 1 種類 */
@@ -165,6 +184,7 @@ export function buildModel(pattern: Pattern, assembly: Assembly): Model {
     const surface = (offset: number, material: Material, skip?: ReadonlySet<number>) => {
       const geometry = surfaceGeometry(shape, {
         offset,
+        around,
         seam: seamOf(part),
         paint,
         ...(skip && { skip }),
@@ -354,16 +374,24 @@ export function buildModel(pattern: Pattern, assembly: Assembly): Model {
     });
   }
 
-  const hits = (ray: Raycaster) =>
-    parts
-      .flatMap(({ body, own }) =>
-        ray.intersectObject(body, false).map(({ distance, point, instanceId = 0 }) => ({
-          distance,
-          point,
-          piece: own[instanceId] ?? 0,
-        })),
-      )
-      .toSorted((a, b) => a.distance - b.distance);
+  /** 1 個ずつ調べるための、部品を囲む球と、その面の三角の数 */
+  const targets = parts.flatMap(({ body, own }) => {
+    body.geometry.computeBoundingSphere();
+    const around = body.geometry.boundingSphere ?? new Sphere();
+    const triangles = (body.geometry.index?.count ?? 0) / 3;
+    return own.map((piece) => {
+      const pose = poses[piece] ?? new Matrix4();
+      return { piece, body, pose, triangles, sphere: around.clone().applyMatrix4(pose) };
+    });
+  });
+  const probe = new Mesh();
+  /** 光線が部品 1 個に当たる、いちばん手前の点 */
+  const meet = (ray: Raycaster, { body, pose }: (typeof targets)[number]) => {
+    probe.geometry = body.geometry;
+    probe.material = body.material;
+    probe.matrixWorld = pose;
+    return ray.intersectObject(probe, false)[0];
+  };
 
   return {
     root,
@@ -372,7 +400,13 @@ export function buildModel(pattern: Pattern, assembly: Assembly): Model {
       for (const { id, show } of parts) show(mode, selected !== null && selected !== id);
     },
     hit: (ray) => {
-      const [first] = hits(ray);
+      const [first] = targets
+        .filter(({ sphere }) => ray.ray.intersectsSphere(sphere))
+        .flatMap((target) => {
+          const met = meet(ray, target);
+          return met ? [{ distance: met.distance, point: met.point, piece: target.piece }] : [];
+        })
+        .toSorted((a, b) => a.distance - b.distance);
       const piece = first && pieces[first.piece];
       const stitches = piece && shapes[piece.shape]?.stitches;
       if (first === undefined || piece === undefined) return null;
@@ -395,11 +429,21 @@ export function buildModel(pattern: Pattern, assembly: Assembly): Model {
       }
       return { piece: first.piece, point: [first.point.x, first.point.y, first.point.z], stitch };
     },
-    isHidden: (ray, point, except) => {
+    isHidden: (ray, point, except, effort) => {
       const far = new Vector3(...point).distanceTo(ray.ray.origin);
       const slack = 2 * Math.max(0, ...shapes.map(({ thickness }) => thickness));
-      const blocker = hits(ray).find(({ piece }) => piece !== except);
-      return blocker !== undefined && blocker.distance < far - slack;
+      const { origin } = ray.ray;
+      ray.far = Math.max(far - slack, 0);
+      const isBlocked = targets.some((target) => {
+        const { sphere, piece, triangles } = target;
+        if (piece === except || sphere.distanceToPoint(origin) >= ray.far) return false;
+        if (!ray.ray.intersectsSphere(sphere)) return false;
+        if (effort.left <= 0) return true;
+        effort.left -= triangles;
+        return meet(ray, target) !== undefined;
+      });
+      ray.far = Infinity;
+      return isBlocked;
     },
     dispose: () => {
       for (const mesh of meshes) mesh.dispose();

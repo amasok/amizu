@@ -18,11 +18,14 @@ export interface Spot {
   label: { text: string; x: number; y: number; width: number } | null;
 }
 
+/** 印の数の上限。これより多いと、重なって読めない */
+const MARKS = 30;
+
 /** 付けた所の印。`part` を選んでいればその部品のすべて、なければ部品ごとに 1 つ */
 export function jointsOf(pattern: Pattern, assembly: Assembly, part: string | null): Mark[] {
   const names = new Map(pattern.parts.map(({ id, name }) => [id, name]));
   const seen = new Set<string>();
-  return assembly.pieces.flatMap((piece, i): Mark[] => {
+  const marks = assembly.pieces.flatMap((piece, i): Mark[] => {
     const { anchor, parent, placement } = piece;
     if (anchor === null || parent === null || placement === null) return [];
     if (part === null ? seen.has(piece.part) : piece.part !== part) return [];
@@ -38,6 +41,7 @@ export function jointsOf(pattern: Pattern, assembly: Assembly, part: string | nu
         : `${name} ${round}、${String(Math.abs(at.angle))} 度`;
     return [{ key: `joint ${String(i)}`, point: anchor, except: i, text }];
   });
+  return marks.slice(0, MARKS);
 }
 
 const HEIGHT = 22;
@@ -65,11 +69,18 @@ export function placeLabels(
       // 印のある側に出す。文が印に重なるなら、反対の側にする
       const isRight = x > width * 0.55 ? right > x || left + size > x : left + size > x;
       const at = Math.max(isRight ? right : left, EDGE);
-      const overlaps = used.some(
-        (one) => Math.abs(one.y - top) < HEIGHT + 2 && at < one.x + one.width && one.x < at + size,
+      // ほかの文と重なるなら、反対の側に出す。そこでも重なるか印を隠すなら、出さない
+      const other = isRight ? (left + size < x ? [left] : []) : right > x ? [right] : [];
+      const free = [at, ...other].find(
+        (from) =>
+          !used.some(
+            (one) =>
+              Math.abs(one.y - top) < HEIGHT + 2 && from < one.x + one.width && one.x < from + size,
+          ),
       );
-      if (!overlaps) used.push({ x: at, y: top, width: size });
-      return { key, x, y, label: overlaps ? null : { text, x: at, y: top, width: size } };
+      if (free === undefined) return { key, x, y, label: null };
+      used.push({ x: free, y: top, width: size });
+      return { key, x, y, label: { text, x: free, y: top, width: size } };
     });
 }
 

@@ -17,7 +17,15 @@ export function Compare({ work, pattern }: { work: Work; pattern: Pattern }) {
   const [isFlipped, setFlipped] = useState(false);
   const photo = photos[index];
   const view = photo?.view ?? 'front';
-  const home = view === 'side' && isFlipped ? LEFT : DIRECTIONS[view === 'other' ? 'front' : view];
+  // 同じ方向の別の写真に替えたときも、向きを合わせ直す
+  const homes = useMemo(
+    () =>
+      sortPhotos(work.photos).map(({ view }) => ({
+        ...(view === 'side' && isFlipped ? LEFT : DIRECTIONS[view === 'other' ? 'front' : view]),
+      })),
+    [work.photos, isFlipped],
+  );
+  const home = homes[index] ?? DIRECTIONS.front;
   return (
     <>
       <div className="compare">

@@ -12,7 +12,7 @@ import { Icon } from '../icons.tsx';
 import { Alert } from '../parts.tsx';
 import { lineOf, type Mark, placeLabels, type Spot } from './labels.ts';
 import { buildModel, type Hit, type Mode } from './model.ts';
-import { createStage, makeRenderer, type Stage } from './stage.ts';
+import { EFFORT, createStage, makeRenderer, type Stage } from './stage.ts';
 import { type Direction, DIRECTIONS } from './views.ts';
 
 interface Props {
@@ -107,10 +107,11 @@ function Canvas(props: Props & { onBroken: () => void }) {
   const label = () => {
     const [element, current] = [frame.current, stage.current];
     if (!element || !current) return;
+    const effort = { left: EFFORT };
     const located = now.current.marks.map(({ key, text, point, except }) => ({
       key,
       text,
-      ...current.locate(point, except),
+      ...current.locate(point, except, effort),
     }));
     setSpots((before) => {
       const next = placeLabels(located, element.clientWidth, element.clientHeight);
@@ -128,8 +129,9 @@ function Canvas(props: Props & { onBroken: () => void }) {
     // 片付けた後の canvas は使い直せないので、毎回作る
     const canvas = document.createElement('canvas');
     let made: Stage;
+    let renderer: ReturnType<typeof makeRenderer> | null = null;
     try {
-      const renderer = makeRenderer(canvas);
+      renderer = makeRenderer(canvas);
       made = createStage({
         renderer,
         model: buildModel(pattern, assembly),
@@ -145,6 +147,8 @@ function Canvas(props: Props & { onBroken: () => void }) {
         },
       });
     } catch {
+      renderer?.dispose();
+      renderer?.forceContextLoss();
       now.current.onBroken();
       return;
     }
@@ -307,7 +311,11 @@ function Canvas(props: Props & { onBroken: () => void }) {
           </button>
           <button
             type="button"
-            aria-label={home === DIRECTIONS.front ? '向きを正面に戻す' : '向きを元に戻す'}
+            aria-label={
+              home.yaw === DIRECTIONS.front.yaw && home.pitch === DIRECTIONS.front.pitch
+                ? '向きを正面に戻す'
+                : '向きを元に戻す'
+            }
             onClick={() => {
               turnTo(home);
             }}

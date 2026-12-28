@@ -10,7 +10,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
-import type { Hit, Mode, Model } from './model.ts';
+import type { Effort, Hit, Mode, Model } from './model.ts';
 import {
   between,
   clampLook,
@@ -78,6 +78,9 @@ function sceneOf(model: Model) {
 export const makeRenderer = (canvas: HTMLCanvasElement) =>
   new WebGLRenderer({ canvas, antialias: true, alpha: true });
 
+/** 印が隠れたかを 1 回描くごとに調べる手間の上限。手元で 10 ms ほど */
+export const EFFORT = 100_000;
+
 /** 1 つの立体を、向きを変えて見る。変わったときだけ描く */
 export function createStage(options: {
   renderer: Renderer;
@@ -130,10 +133,10 @@ export function createStage(options: {
     return ray;
   };
   /** 作品の中の点が、画面のどこに出るか */
-  const locate = (point: Vec3, except: number | null) => {
+  const locate = (point: Vec3, except: number | null, effort: Effort = { left: EFFORT }) => {
     const at = new Vector3(...point).project(camera);
     const [x, y] = [((at.x + 1) / 2) * size.width, ((1 - at.y) / 2) * size.height];
-    return { x, y, isHidden: model.isHidden(towards(x, y), point, except) };
+    return { x, y, isHidden: model.isHidden(towards(x, y), point, except, effort) };
   };
 
   return {

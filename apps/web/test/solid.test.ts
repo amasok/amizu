@@ -1,6 +1,13 @@
 import type { Photo } from '@amizu/contract';
 import { assemblePattern, type Pattern, parsePattern, shapePart } from '@amizu/pattern';
-import { type BufferGeometry, InstancedMesh, type Material, Raycaster, Vector3 } from 'three';
+import {
+  type BufferGeometry,
+  DoubleSide,
+  InstancedMesh,
+  type Material,
+  Raycaster,
+  Vector3,
+} from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { bear, motif } from '../../../packages/pattern/test/samples.ts';
 import {
@@ -242,6 +249,61 @@ describe('立体の中身', () => {
     expect(flower && marksIn([flower])).toEqual(['ch', 'sc', 'dc']);
   });
 
+  it('段と個数が多くても、面の数と、隠れた印を調べる手間を抑える', () => {
+    const rounds = Array.from({ length: 200 }, () => ({ yarn: 'A', ops: [{ st: 'sc', n: 6 }] }));
+    const [body] = bear.parts.filter(({ id }) => id === 'body');
+    const at = (to: string, i: number) => ({ to, round: (i % 13) + 1, angle: (i * 7) % 180 });
+    const crowd = (id: string, to: string) => ({
+      id,
+      name: id,
+      start: { type: 'ring' },
+      mode: 'spiral',
+      stuffing: 'none',
+      rounds,
+      placements: Array.from({ length: 25 }, (_, i) => at(to, i)),
+    });
+    const pattern = read({
+      ...bear,
+      parts: [body, crowd('p', 'body'), crowd('q', 'p')],
+      accessories: [],
+    });
+    const assembly = assemblePattern(pattern);
+    expect(assembly.pieces.length).toBeGreaterThan(600);
+    expect(jointsOf(pattern, assembly, 'q')).toHaveLength(30);
+
+    const model = buildModel(pattern, assembly);
+    const triangles = meshesOf(model)
+      .filter(({ material }) => (material as Material).side === DoubleSide)
+      .reduce((sum, { geometry, count }) => sum + ((geometry.index?.count ?? 0) / 3) * count, 0);
+    expect(triangles).toBeLessThan(6_000_000);
+
+    const intersect = vi.spyOn(Raycaster.prototype, 'intersectObject');
+    const effort = { left: 100_000 };
+    for (const { point, except } of jointsOf(pattern, assembly, 'q')) {
+      const origin = new Vector3(0, 60, 5_000);
+      const way = new Vector3(...point).sub(origin).normalize();
+      model.isHidden(new Raycaster(origin, way), point, except, effort);
+    }
+    const checked = intersect.mock.calls.reduce(
+      (sum, [mesh]) =>
+        sum + ((mesh as unknown as { geometry: BufferGeometry }).geometry.index?.count ?? 0) / 3,
+      0,
+    );
+    intersect.mockRestore();
+    expect(checked).toBeGreaterThan(0);
+    expect(checked).toBeLessThan(125_000);
+    // 使い切ったら、調べずに隠れたことにする
+    const front = new Raycaster(new Vector3(0, 30, 5_000), new Vector3(0, 0, -1));
+    expect(model.isHidden(front, [0, 30, -5_000], null, { left: 0 })).toBe(true);
+  });
+
+  it('手前に部品のある点だけを、隠れたことにする', () => {
+    const model = modelOf(BEAR);
+    const ray = new Raycaster(new Vector3(0, 40, 500), new Vector3(0, 0, -1));
+    const isHidden = (z: number) => model.isHidden(ray, [0, 40, z], null, { left: 100_000 });
+    expect([isHidden(200), isHidden(-200)]).toEqual([false, true]);
+  });
+
   it('部品 1 つだけを、付ける相手なしで組み立てる', () => {
     const { pieces, accessories } = assemblePattern(onlyPart(BEAR, 'ear'));
     expect(pieces).toHaveLength(1);
@@ -276,15 +338,16 @@ describe('立体のまわりの文', () => {
       isHidden,
     });
     const spots = placeLabels(
-      [mark('a', 180, 60), mark('b', 185, 70), mark('c', 240, 60), mark('d', 100, 200, true)],
+      [mark('a', 180, 60), mark('b', 185, 70), mark('c', 185, 65), mark('d', 100, 200, true)],
       390,
       400,
     );
     expect(spots.map(({ key }) => key)).toEqual(['a', 'b', 'c']);
-    expect(spots.map(({ label }) => label !== null)).toEqual([true, false, true]);
-    const [a, , c] = spots;
+    // 2 つ目は反対の側に出し、3 つ目はどちらにも出せない
+    expect(spots.map(({ label }) => label !== null)).toEqual([true, true, false]);
+    const [a, b] = spots;
     expect(a?.label?.x).toBe(8);
-    expect(c?.label && c.label.x + c.label.width).toBe(382);
+    expect(b?.label && b.label.x + b.label.width).toBe(382);
     expect(a && lineOf(a)?.width).toBeGreaterThan(0);
   });
 
