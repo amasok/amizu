@@ -459,7 +459,10 @@ export function onlyPart(pattern: Pattern, partId: string): Pattern {
   const part = pattern.parts.find(({ id }) => id === partId);
   return {
     ...pattern,
-    parts: part ? [{ ...part, placements: [] }] : [],
+    // `top` は土台だけに効くので、相手に付ける部品では既定に戻す
+    parts: part
+      ? [{ ...part, placements: [], ...(part.placements.length > 0 && { top: 'finish' }) }]
+      : [],
     accessories: [],
   };
 }
