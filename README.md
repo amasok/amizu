@@ -5,4 +5,26 @@
 - 設計: [docs/design.md](docs/design.md)
 - 進める順番: [docs/stages.md](docs/stages.md)
 
-開発中。まだ動くものはない。
+開発中。作品の登録・編集・公開範囲までができている。
+
+## 手元で動かす
+
+```sh
+npm ci
+npm run build        # 初めてのとき。Worker が配る画面を作る
+npm run dev:worker   # API (http://localhost:8787)
+npm run dev:web      # 画面 (http://localhost:5173)
+```
+
+ログインの代わりに、架空の利用者で動く。
+
+## 確かめる
+
+```sh
+npm run format:check
+npm run typecheck
+npm run lint
+npm run build
+npm test
+npm run test:e2e     # 初めてなら npx playwright install chromium
+```
