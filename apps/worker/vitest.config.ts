@@ -1,0 +1,18 @@
+import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  plugins: [
+    cloudflareTest(async () => ({
+      wrangler: { configPath: './wrangler.jsonc' },
+      // 本物の D1 にはつながない
+      remoteBindings: false,
+      miniflare: {
+        bindings: {
+          MIGRATIONS: await readD1Migrations(new URL('./migrations', import.meta.url).pathname),
+        },
+      },
+    })),
+  ],
+  test: { name: 'worker', include: ['test/**/*.test.ts'], setupFiles: ['test/support/setup.ts'] },
+});
