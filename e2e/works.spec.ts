@@ -59,6 +59,17 @@ test('登録 → 一覧 → 編集 → 削除', async ({ page, context }) => {
   await button(page, '登録する').click();
   await expect(title(page, 'くまのあみぐるみ')).toBeVisible();
 
+  // 手がかりが何もないので、足す入口が出る。圏外では出さない
+  const addHints = page.getByRole('link', { name: '高さや糸の太さを足す' });
+  await expect(addHints).toBeVisible();
+  await context.setOffline(true);
+  await button(page, '作品のメニュー').click();
+  await expect(page.getByText('直すのは、つながってからできます。')).toBeVisible();
+  await expect(addHints).toHaveCount(0);
+  await context.setOffline(false);
+  await page.reload();
+  await expect(addHints).toBeVisible();
+
   // エージェントに頼む文
   await button(page, '頼む文をコピー').click();
   await expect(page.getByRole('status')).toHaveText('コピーしました。');
@@ -79,25 +90,35 @@ test('登録 → 一覧 → 編集 → 削除', async ({ page, context }) => {
   await card.getByRole('link').click();
 
   // 編集。「くわしく」と行き来しても、入力が残る
-  await button(page, '作品のメニュー').click();
-  await page.getByRole('link', { name: '作品を直す' }).click();
+  await addHints.click();
   await page.getByLabel('名前', { exact: true }).fill('くまのマスコット');
+  const hints = page.getByRole('group', { name: '編み図の手がかり' });
+  await hints.getByLabel('高さ').fill('１２０');
+  await hints.getByLabel('かぎ針').fill('4/0 号');
+  await hints.getByLabel('メモ').fill('耳は後から付ける');
   await page.getByRole('link', { name: 'くわしく' }).click();
+  // 手がかりの高さは、もとの大きさと同じ欄。マスコットにすると、手がかりは目標のほうになる
+  await expect(page.getByRole('group', { name: 'もとの大きさ' }).getByLabel('高さ')).toHaveValue(
+    '１２０',
+  );
   await page.getByRole('radio', { name: 'マスコット' }).check();
-  await page.getByRole('group', { name: 'もとの大きさ' }).getByLabel('高さ').fill('１２０');
-  await page.getByLabel('できあがりの高さ').fill('x');
+  await page.getByLabel('目標の高さ').fill('x');
   await page.getByRole('group', { name: '使いたい糸 1' }).getByLabel('糸の名前').fill('並太');
-  await page.getByLabel('メモ').fill('耳は後から付ける');
   await button(page, '入力を終える').click();
   await expect(page.getByRole('alert')).toContainText('目標の高さは');
-  await page.getByLabel('できあがりの高さ').fill('150');
+  await page.getByLabel('目標の高さ').fill('140');
   await button(page, '入力を終える').click();
   await expect(page.getByLabel('名前', { exact: true })).toHaveValue('くまのマスコット');
+  await expect(hints.getByLabel('目標の高さ')).toHaveValue('140');
+  await hints.getByLabel('目標の高さ').fill('150');
+  await hints.getByLabel('糸の太さ').fill('合太');
   await button(page, '保存する').click();
   await expect(title(page, 'くまのマスコット')).toBeVisible();
-  for (const text of ['高さ 120 mm', '並太', '高さ 150 mm', '耳は後から付ける']) {
+  for (const text of ['高さ 120 mm', '並太、合太', '高さ 150 mm', '4/0 号', '耳は後から付ける']) {
     await expect(page.getByRole('main')).toContainText(text);
   }
+
+  await expect(addHints).toHaveCount(0);
 
   // 公開範囲は、読み込み直しても残る
   await button(page, '作品のメニュー').click();
@@ -115,6 +136,8 @@ test('登録 → 一覧 → 編集 → 削除', async ({ page, context }) => {
     page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
+  expect(await overflow()).toBe(0);
+  await page.goto('/works/new');
   expect(await overflow()).toBe(0);
   await page.goto('/works/new/details');
   await page.getByRole('radio', { name: 'マスコット' }).check();

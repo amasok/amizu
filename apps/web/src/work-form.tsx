@@ -11,7 +11,7 @@ import {
   removePhoto,
   updateWork,
 } from './api.ts';
-import { NumberField, SizeFields, TextField, YarnFields } from './fields.tsx';
+import { HintFields, NumberField, SizeFields, TextField, YarnFields } from './fields.tsx';
 import {
   EMPTY_FORM,
   FormError,
@@ -173,6 +173,13 @@ function WorkForm(props: {
       <Header title={props.title} back={props.back} close />
       <form onSubmit={(event) => void submit(event)} noValidate>
         <main>
+          {/* 入れないと登録できない欄なので、下の欄に押されて見えなくならないように、初めに置く */}
+          <TextField
+            label="名前"
+            value={values.name}
+            maxLength={LIMITS.name}
+            onChange={set('name')}
+          />
           <PhotoFields
             workId={workId}
             value={drafts}
@@ -182,18 +189,13 @@ function WorkForm(props: {
             onChoose={(chosen) => void files.choose(chosen)}
             disabled={progress !== ''}
           />
-          <TextField
-            label="名前"
-            value={values.name}
-            maxLength={LIMITS.name}
-            onChange={set('name')}
-          />
+          <HintFields values={values} set={set} />
           {/* 保存している間に移ると、戻る先がずれる */}
           {!progress && (
             <Link to={`${props.path}/details`} className="details-link">
               <span>
                 <strong>くわしく</strong>
-                <small>種類、寸法、糸、かぎ針、ゲージ、メモ</small>
+                <small>種類、幅と奥行き、糸の名前と色、ゲージ</small>
               </span>
               <Icon name="down" />
             </Link>
@@ -280,9 +282,9 @@ function Details(props: {
           <SizeFields value={values.size} onChange={set('size')} />
           {isMascot && (
             <section className="band">
-              <h2>どう編みたいか</h2>
+              <h2>できあがりの目標</h2>
               <NumberField
-                label="できあがりの高さ"
+                label="目標の高さ"
                 value={values.targetSize.heightMm}
                 onChange={(heightMm) => {
                   set('targetSize')({ ...values.targetSize, heightMm });
@@ -300,27 +302,10 @@ function Details(props: {
             <YarnFields legend="糸" value={values.yarns} onChange={set('yarns')} />
           )}
           <div className="columns">
-            <TextField
-              label="かぎ針"
-              value={values.hookSize}
-              maxLength={LIMITS.hookSize}
-              onChange={set('hookSize')}
-            />
             <NumberField label="1 目の幅" value={values.stitchMm} onChange={set('stitchMm')} />
             <NumberField label="1 段の高さ" value={values.roundMm} onChange={set('roundMm')} />
           </div>
           <small>ゲージが分からないときは空のままで大丈夫です。糸の太さから見当をつけます。</small>
-          <label className="field">
-            メモ
-            <textarea
-              rows={3}
-              value={values.memo}
-              maxLength={LIMITS.memo}
-              onChange={(event) => {
-                set('memo')(event.target.value);
-              }}
-            />
-          </label>
         </main>
         <footer>
           {message && <Alert>{message}</Alert>}
