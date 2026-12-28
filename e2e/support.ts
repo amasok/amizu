@@ -58,3 +58,11 @@ export function withExif(file: ImageFile): ImageFile {
     buffer: Buffer.concat([buffer.subarray(0, 2), head, body, buffer.subarray(2)]),
   };
 }
+
+/** いまの人に見える作品の名前。並行して流れるほかのテストの、全員に見せた作品も入る */
+export const workNames = (page: Page): Promise<string[]> =>
+  page.evaluate(async () => {
+    const response = await fetch('/api/works');
+    const { works } = (await response.json()) as { works: { name: string }[] };
+    return works.map(({ name }) => name);
+  });

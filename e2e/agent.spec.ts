@@ -1,6 +1,7 @@
 // 設定で、エージェントのトークンを作って止めるまでと、別のタブや端末との間のログイン
 import { expect, type Page, test } from '@playwright/test';
 import { enterByCode, signIn } from './sign-in.ts';
+import { workNames } from './support.ts';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const title = (page: Page, name: string) =>
@@ -114,8 +115,7 @@ test('別のタブで人が替わったら、前の人の画面からは保存�
   await button(page, 'ログインせずに戻る').click();
   await expect(name).toHaveValue('前の人の作品');
   await expect(page.getByRole('alert')).toContainText('ここからは保存していません');
-  await tab.reload();
-  await expect(tab.getByText('最初の作品を登録しましょう')).toBeVisible();
+  expect(await workNames(tab)).not.toContain('前の人の作品');
 
   // 元の人でログインし直すと、続きから使える
   await button(page, '登録する').click();
