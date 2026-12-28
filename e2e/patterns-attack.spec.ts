@@ -40,7 +40,7 @@ const pattern = (parts: object[], accessories: object[] = []) => ({
 
 test('320px でも、長い部品名と 40 個の部品と大きい数ではみ出さない', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
-  await signIn(page, 'patterns-4@example.com');
+  await signIn(page, 'patterns-9@example.com');
   const huge = pattern(
     [
       part('p0', LONG, [], 100),
@@ -96,7 +96,7 @@ test('320px でも、長い部品名と 40 個の部品と大きい数ではみ�
 
 test('320px でも、長い作品名とかぎ針の号で、材料と版の履歴がはみ出さない', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
-  await signIn(page, 'patterns-3@example.com');
+  await signIn(page, 'patterns-10@example.com');
   await page.route(
     /\/api\/works\/[^/]+$/,
     rewrite((body: object) => ({ ...body, name: LONG, hookSize: LONG.slice(0, 20) })),

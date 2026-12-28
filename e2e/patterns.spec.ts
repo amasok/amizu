@@ -96,7 +96,7 @@ test('編み図表 → 材料 → 版の履歴 → 確定', async ({ page }) => 
 test('広い画面では、作品と編み図を並べ、その場で確定できる', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await signIn(page, 'patterns-2@example.com');
-  await page.getByRole('link', { name: '見本の花のモチーフ' }).click();
+  await link(page, '見本の花のモチーフ 編み物作品 確認中').click();
   await expect(row(page, '1')).toContainText('鎖 8 目を輪にして、その中に細編み 16');
   await expect(page.getByRole('main')).toContainText('1 目 5 mm');
   await expect(link(page, '編み図')).toBeHidden();

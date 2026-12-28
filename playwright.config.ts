@@ -4,7 +4,7 @@ const PORT = 8890;
 const WORKER = `http://localhost:${String(PORT)}`;
 /** テストごとに別の人でログインする */
 const EMAILS = ['login', 'works', 'agent', 'patterns'].flatMap((name) =>
-  Array.from({ length: 8 }, (_, index) => `${name}-${String(index + 1)}@example.com`),
+  Array.from({ length: 10 }, (_, index) => `${name}-${String(index + 1)}@example.com`),
 );
 /** 見本の編み図を入れておく人 */
 const SAMPLES = EMAILS.filter((email) => email.startsWith('patterns-'));
