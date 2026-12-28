@@ -243,12 +243,13 @@ const SLOW = 5_000;
 /** 控えを見せた後に届いた応答。画面の読み直しで使う。遅い回線で、読み直しが次の遅い要求を呼び続けないため */
 const late = new Map<string, { content: unknown; at: number; writes: number }>();
 const LATE_AGE = 60_000;
-/** 送っている途中の、読むだけの要求。同じものを重ねて送らない */
-const sending = new Map<string, { content: Promise<unknown>; writes: number }>();
+/** 送っている途中の、読むだけの要求。同じものを重ねて送らない。電波が切れて固まった要求は、待ち続けない */
+const sending = new Map<string, { content: Promise<unknown>; at: number; writes: number }>();
+const SENDING_AGE = 30_000;
 function get(path: string): Promise<unknown> {
   const before = sending.get(path);
-  if (before?.writes === writes) return before.content;
-  const next = { content: request('GET', path), writes };
+  if (before?.writes === writes && Date.now() - before.at < SENDING_AGE) return before.content;
+  const next = { content: request('GET', path), at: Date.now(), writes };
   sending.set(path, next);
   const forget = () => {
     if (sending.get(path) === next) sending.delete(path);

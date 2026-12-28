@@ -412,6 +412,17 @@ describe('読み込みと変更が重なったとき', () => {
     expect((await api.listWorks()).map(({ id }) => id)).toEqual(['cat', 'bear']);
   });
 
+  it('固まった要求を待ち続けず、時間がたったら送り直す', async () => {
+    const { api, fake } = await signedIn();
+    const stuck = fake.hold('GET /works/bear');
+    const reading = api.getWork('bear');
+    await stuck.arrived;
+    await vi.advanceTimersByTimeAsync(30_000);
+    await reading;
+    fake.routes['GET /works/bear'] = () => json(edited);
+    expect((await api.getWork('bear')).name).toBe('直したくま');
+  });
+
   it('いつも遅い回線でも、2 つ読む画面の読み直しは止まる', async () => {
     const { api, connection, fake } = await signedIn();
     const { subscribeConnection } = await import('../src/offline/connection.ts');
