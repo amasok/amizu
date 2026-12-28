@@ -90,10 +90,10 @@ gh api --method POST 'repos/{owner}/{repo}/environments/production/deployment-br
   -f name='v*' -f type=tag
 ```
 
-確かめる。`development` に `branch_policy`、`production` に `required_reviewers` と `branch_policy` が出ればよい。
+確かめる。`development` に `branch_policy`、`production` に `false`・`required_reviewers`・`branch_policy` が出ればよい。`production` が `true` なら、Settings → Environments で「Allow administrators to bypass」を外す。
 
 ```sh
-gh api 'repos/{owner}/{repo}/environments' --jq '.environments[] | [.name, .protection_rules[].type]'
+gh api 'repos/{owner}/{repo}/environments' --jq '.environments[] | [.name, .can_admins_bypass, .protection_rules[].type]'
 for name in development production; do
   gh api "repos/{owner}/{repo}/environments/$name/deployment-branch-policies" \
     --jq '.branch_policies[] | [.type, .name]'
@@ -106,6 +106,7 @@ done
 
 - Workers が Free プランのままで、ほかのアプリと合わせた R2 の使用量が 9 GB より十分小さい (無料の枠は 10 GB。R2 だけは、超えると止まらずに請求される)
 - Billing の Budget alert が、最小の額で付いている
+- アカウント名にメールアドレスが入っていない。入っていれば変える (既定の名前には入る)。デプロイのログは公開され、名前は `***` にならないため
 - `kounoco.net` の DNS に、`amizu` と `amizu-dev` のレコードがない。CI からのデプロイは、同じ名前のレコードがあると、聞かずに置き換える
 
 ```sh
@@ -169,6 +170,8 @@ npx wrangler secret list --env development
 npx wrangler secret list --env production
 ```
 
+終わったら `npx wrangler logout` で、手元に残る広い権限を消す。
+
 ### 4. デプロイ用の API トークン
 
 Cloudflare の [Account API tokens](https://dash.cloudflare.com/?to=/:account/api-tokens) で、環境ごとに 1 つずつ作る。3 で Worker ができているので、その Worker だけに絞れる。
@@ -210,7 +213,7 @@ gh run watch
 
 `deploy` が飛ばされたままなら、次に `main` に入ったときに出る。
 
-初めのログは公開される。アカウント ID・D1 の ID が `***` になっていることを確かめる。出ていたら `DEPLOY_ENABLED` を `false` にし、その実行を消す (`gh run delete`)。
+ログは公開される。初めの 1 回は、アカウントの名前・メールアドレスがなく、アカウント ID・D1 の ID が `***` になっていることを確かめる。失敗したときも見る。出ていたら `DEPLOY_ENABLED` を `false` にし、その実行を消す (`gh run delete`)。
 
 ### 6. 確かめる
 
@@ -237,7 +240,7 @@ git tag -a v0.1.0 -m v0.1.0 <コミット>
 git push origin v0.1.0
 ```
 
-GitHub の Actions で、版とコミットを見てから承認する。30 日で期限が切れる。出たら、6 を `amizu.kounoco.net` でも行う。
+GitHub の Actions で、版とコミットを見てから承認する。30 日で期限が切れる。出さないことにしたタグは、待たせたままにせず断る。出たら、6 を `amizu.kounoco.net` でも行う。
 
 ## 実環境で確かめること
 
@@ -302,17 +305,19 @@ Free プランでは、7 日前までの時点に戻せる。**戻すと、止�
    ```
 
 3. 戻した時点より後に流したマイグレーションがあれば、いまの版の実行を「コード」と同じやり方で動かし直して、もう一度流す
-4. Cloudflare の画面で `amizu-photos` の大きさを見て、バイトの数を下の `<R2 のバイト数>` に入れて流す。大きいほうに丸める
+4. Cloudflare の画面で `amizu-photos` の大きさを見て、バイトの数を下の `<R2 のバイト数>` に入れて流す。大きいほうに丸める。足し合わせるのは、多めに数えるため
 
    ```sh
    npx wrangler d1 execute amizu --remote --command "
      DELETE FROM sessions;
      DELETE FROM tokens;
      DELETE FROM email_codes;
-     UPDATE photo_storage SET bytes = max(bytes, <R2 のバイト数>);"
+     UPDATE photo_storage SET bytes = bytes + <R2 のバイト数>;"
    ```
 
 5. `ALLOWED_EMAILS` を元に戻す。全員がログインし直し、エージェントのトークンも作り直す
 
 - 戻した時点より後に外したパスキーも生き返る。心当たりのないものがないか、設定で見てもらう
-- 後から足した写真は、行だけがなくなり、R2 に残る。合計には入ったままなので、枠は超えない
+- 戻した時点より後に外した写真は、一覧に戻るが開けない。外し直す
+- 後から足した写真は、行だけがなくなり、R2 に残る
+- 合計は実際より大きくなるので、早めに上限に届き、写真を足せなくなることがある。無料の枠を超えないほうを選んでいる

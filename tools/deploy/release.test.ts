@@ -101,6 +101,19 @@ describe('ワークフロー', () => {
     for (const text of texts) expect(text).not.toMatch(/pull_request_target|workflow_run|: write/);
   });
 
+  it('用意ができるまで、build も deploy も動かない', () => {
+    const jobs = release.split(/^(?= {2}\w+:$)/m);
+    for (const name of ['build', 'deploy']) {
+      const job = jobs.find((text) => text.startsWith(`  ${name}:\n`));
+      expect(job).toMatch(/^ {4}if: vars\.DEPLOY_ENABLED == 'true'$/m);
+    }
+  });
+
+  it('wrangler が、アカウント名を公開のログに出さない', () => {
+    // 権限のエラーのとき、ふつうのログとして whoami の表 (既定の名前はメールアドレス入り) を出す
+    expect(release).toMatch(/^ {6}WRANGLER_LOG: warn$/m);
+  });
+
   it('秘密の値は、deploy のジョブの、要る手順にだけ渡す', () => {
     const steps = texts.join('\n').split(/^ {6}- /m);
     const holders = steps.filter((step) => step.includes('secrets.'));

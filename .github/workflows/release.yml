@@ -76,6 +76,8 @@ jobs:
       DEPLOY_ENVIRONMENT: ${{ needs.target.outputs.environment }}
       DEPLOY_HOST: ${{ needs.target.outputs.host }}
       WRANGLER_SEND_METRICS: 'false'
+      # 権限のエラーのときに、アカウント名 (既定はメールアドレス入り) を公開のログに出さない
+      WRANGLER_LOG: warn
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
