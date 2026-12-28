@@ -107,7 +107,7 @@ export function loginRoutes({ now, send, wait }: LoginTools) {
     const { email } = body;
     // 設定が足りなければ、どのアドレスでも同じに断る
     const destination = mailDestination(c.env, new URL(c.req.url));
-    // 番号は、申し込んだブラウザだけで使える。送り直しでは同じ乱数を使い、送れなかったときも前の番号を残す
+    // 番号は、申し込んだブラウザだけで使える。送り直しでは同じ乱数を使い、上限に届いて送らないときは前の番号を残す
     const browser = codeBrowser(c) ?? randomToken();
     setCodeBrowser(c, browser);
     later(c, 'login_mail_failed', () =>
