@@ -12,9 +12,14 @@ export const errorSchema = z.object({
     // 開いた後に、ほかの人が先に直した
     'conflict',
     'too_many_works',
+    'too_many_photos',
+    // アプリ全体の、写真の合計の上限に届いた
+    'storage_full',
+    // JPEG でない
+    'invalid_photo',
     'payload_too_large',
     'unsupported_media_type',
-    // アプリ全体の、1 日に書ける回数を使い切った
+    // アプリ全体の、1 日に書ける量を使い切った
     'daily_limit',
     'internal_error',
   ]),

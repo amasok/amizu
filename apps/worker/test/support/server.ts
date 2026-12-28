@@ -1,4 +1,4 @@
-import { type Work, workSchema } from '@amizu/contract';
+import { type Photo, photoSchema, type PhotoView, type Work, workSchema } from '@amizu/contract';
 import { env } from 'cloudflare:workers';
 import { exportJWK, generateKeyPair, type JWTPayload, SignJWT } from 'jose';
 import { createApp } from '../../src/app/create-app.ts';
@@ -66,6 +66,19 @@ export class Server {
   }
 }
 
+interface UploadSettings {
+  id?: string;
+  view?: PhotoView;
+  content?: Uint8Array<ArrayBuffer>;
+}
+
+/** 先頭だけが JPEG の、架空の写真 */
+export function jpeg(bytes = 100, fill = 0): Uint8Array<ArrayBuffer> {
+  const content = new Uint8Array(bytes).fill(fill);
+  content.set([0xff, 0xd8, 0xff, 0xe0]);
+  return content;
+}
+
 /** ログインしている 1 人のブラウザ */
 export class Person {
   private readonly server: Server;
@@ -84,7 +97,9 @@ export class Person {
         ...(method !== 'GET' && { Origin: ORIGIN, 'Content-Type': 'application/json' }),
         ...headers,
       },
-      ...(body !== undefined && { body: typeof body === 'string' ? body : JSON.stringify(body) }),
+      ...(body !== undefined && {
+        body: typeof body === 'string' || body instanceof Uint8Array ? body : JSON.stringify(body),
+      }),
     });
   }
 
@@ -96,6 +111,17 @@ export class Person {
   async create(fields: object = {}): Promise<Work> {
     const response = await this.post({ name: 'くま', ...fields });
     return workSchema.parse(await response.json());
+  }
+
+  /** 画面と同じに、写真の ID を付けて送る */
+  async upload(work: Pick<Work, 'id'>, settings: UploadSettings = {}): Promise<Response> {
+    const { id = crypto.randomUUID(), view = 'front', content = jpeg() } = settings;
+    const type = { 'Content-Type': 'image/jpeg' };
+    return this.send('PUT', `/${work.id}/photos/${id}?view=${view}`, content, type);
+  }
+
+  async addPhoto(work: Pick<Work, 'id'>, settings?: UploadSettings): Promise<Photo> {
+    return photoSchema.parse(await (await this.upload(work, settings)).json());
   }
 
   async share(work: Work): Promise<Response> {
@@ -115,6 +141,15 @@ export async function outcome(response: Response): Promise<[number, unknown]> {
   return [response.status, body.error];
 }
 
-export async function count(table: 'users' | 'works'): Promise<number | null> {
+export async function count(table: 'users' | 'works' | 'photos'): Promise<number | null> {
   return env.DB.prepare(`SELECT count(*) AS n FROM ${table}`).first<number>('n');
+}
+
+/** 数えている写真の合計と、R2 に実際にある合計 */
+export async function storage(): Promise<{ counted: number | null; actual: number }> {
+  const { objects } = await env.PHOTOS.list();
+  return {
+    counted: await env.DB.prepare('SELECT bytes FROM photo_storage').first<number>('bytes'),
+    actual: objects.reduce((sum, { size }) => sum + size, 0),
+  };
 }

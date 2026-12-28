@@ -5,7 +5,7 @@
 - 設計: [docs/design.md](docs/design.md)
 - 進める順番: [docs/stages.md](docs/stages.md)
 
-開発中。作品の登録・編集・公開範囲までができている。
+開発中。作品と写真の登録・編集、公開範囲までができている。
 
 ## 手元で動かす
 
