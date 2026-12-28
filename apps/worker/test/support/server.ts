@@ -1,64 +1,77 @@
 import { type Photo, photoSchema, type PhotoView, type Work, workSchema } from '@amizu/contract';
+import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
-import { exportJWK, generateKeyPair, type JWTPayload, SignJWT } from 'jose';
 import { createApp } from '../../src/app/create-app.ts';
+import { startSession } from '../../src/auth/sessions.ts';
+import { addUser } from '../../src/auth/users.ts';
 
 export const ORIGIN = 'https://amizu.example.com';
-export const TEAM = 'example.cloudflareaccess.com';
-export const AUDIENCE = 'example-audience';
-/** 架空の Access の鍵。KID だけを公開する */
-export const KID = 'key-1';
-const { publicKey, privateKey } = await generateKeyPair('RS256');
-const certs = { keys: [{ ...(await exportJWK(publicKey)), kid: KID, alg: 'RS256', use: 'sig' }] };
+export const SESSION = '__Host-amizu-session';
 
-interface TokenOptions {
-  key?: Parameters<SignJWT['sign']>[0];
-  header?: { alg: string; kid?: string };
+export interface Mail {
+  url: string;
+  authorization: string | null;
+  from: string;
+  to: string[];
+  subject: string;
+  text: string;
 }
 
-/** デプロイした環境と同じ設定で動くサーバー。Access の公開鍵だけを、架空のものに替える */
+/** デプロイした環境と同じ設定で動くサーバー。メールは外に出さず、`mails` に溜める */
 export class Server {
   time = Date.UTC(2026, 11, 28, 3);
-  /** 公開鍵を取りに来た URL */
-  readonly keyRequests: string[] = [];
+  readonly mails: Mail[] = [];
+  /** 待つように頼まれた時間 */
+  readonly waits: number[] = [];
+  /** メールの送り先の答え */
+  mailAnswer: () => Promise<Response> = () => Promise.resolve(Response.json({ id: 'x' }));
   readonly env: Env;
-  private readonly app = createApp(
-    () => this.time,
-    (input) => {
-      this.keyRequests.push(input instanceof Request ? input.url : String(input));
-      return Promise.resolve(Response.json(certs));
+  private readonly app = createApp({
+    now: () => this.time,
+    send: async (input, init) => {
+      const request = new Request(input, init);
+      const body = await request.json<Omit<Mail, 'url' | 'authorization'>>();
+      const authorization = request.headers.get('authorization');
+      this.mails.push({ url: request.url, authorization, ...body });
+      return this.mailAnswer();
     },
-  );
+    wait: (milliseconds) => {
+      this.waits.push(milliseconds);
+      return Promise.resolve();
+    },
+  });
 
   constructor(settings: Partial<Env> = {}) {
     this.env = {
       ...env,
       APP_ENV: 'production',
-      LOCAL_USER_EMAIL: '',
-      ACCESS_TEAM_DOMAIN: TEAM,
-      ACCESS_AUD: AUDIENCE,
+      ALLOWED_EMAILS: 'a@example.com, b@example.com',
+      LOGIN_KEY: 'example-login-key-0123456789abcdef',
+      RESEND_API_KEY: 'example-resend-key',
+      MAIL_FROM: 'amizu@example.com',
+      PASSKEY_ORIGINS: ORIGIN,
       ...settings,
     };
   }
 
-  /** @param claims `undefined` の値は、その項目を付けない */
-  token(claims: JWTPayload = {}, { key = privateKey, header }: TokenOptions = {}) {
-    const seconds = Math.floor(this.time / 1000);
-    return new SignJWT({
-      email: 'a@example.com',
-      iss: `https://${TEAM}`,
-      aud: [AUDIENCE],
-      iat: seconds,
-      nbf: seconds,
-      exp: seconds + 3600,
-      ...claims,
-    })
-      .setProtectedHeader(header ?? { alg: 'RS256', kid: KID })
-      .sign(key);
+  /** 応答の後に続く仕事も、終わるまで待つ */
+  async fetch(path: string, init: RequestInit = {}, origin = ORIGIN): Promise<Response> {
+    const { response, finished } = await this.respond(path, init, origin);
+    await finished;
+    return response;
   }
 
-  async fetch(path: string, init: RequestInit = {}, origin = ORIGIN): Promise<Response> {
-    return this.app.fetch(new Request(`${origin}${path}`, init), this.env);
+  /** @returns `finished` は、応答の後に続く仕事が終わると解ける */
+  async respond(path: string, init: RequestInit = {}, origin = ORIGIN) {
+    const context = createExecutionContext();
+    const response = await this.app.fetch(new Request(`${origin}${path}`, init), this.env, context);
+    return { response, finished: waitOnExecutionContext(context) };
+  }
+
+  /** ログインを済ませた人の Cookie */
+  async signIn(email: string): Promise<string> {
+    const userId = await addUser(env.DB, email, this.time);
+    return `${SESSION}=${await startSession(env.DB, userId, undefined, this.time)}`;
   }
 
   person(email: string): Person {
@@ -83,17 +96,23 @@ export function jpeg(bytes = 100, fill = 0): Uint8Array<ArrayBuffer> {
 export class Person {
   private readonly server: Server;
   private readonly email: string;
+  private cookie: Promise<string> | undefined;
 
   constructor(server: Server, email: string) {
     this.server = server;
     this.email = email;
   }
 
+  /** 初めて使うときに、ログインを済ませておく */
+  signIn(): Promise<string> {
+    return (this.cookie ??= this.server.signIn(this.email));
+  }
+
   async send(method: string, path = '', body?: unknown, headers: Record<string, string> = {}) {
     return this.server.fetch(`/api/works${path}`, {
       method,
       headers: {
-        'Cf-Access-Jwt-Assertion': await this.server.token({ email: this.email }),
+        Cookie: await this.signIn(),
         ...(method !== 'GET' && { Origin: ORIGIN, 'Content-Type': 'application/json' }),
         ...headers,
       },
@@ -141,7 +160,17 @@ export async function outcome(response: Response): Promise<[number, unknown]> {
   return [response.status, body.error];
 }
 
-export async function count(table: 'users' | 'works' | 'photos'): Promise<number | null> {
+type Table =
+  | 'users'
+  | 'works'
+  | 'photos'
+  | 'email_codes'
+  | 'sessions'
+  | 'passkeys'
+  | 'used_challenges'
+  | 'login_counts';
+
+export async function count(table: Table): Promise<number | null> {
   return env.DB.prepare(`SELECT count(*) AS n FROM ${table}`).first<number>('n');
 }
 

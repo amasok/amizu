@@ -78,3 +78,14 @@ export const LoadFailed = ({ message, retry }: { message: string; retry: () => v
     <Link to="/">一覧へ</Link>
   </>
 );
+
+/** 編み目の飾り */
+const STITCHES = Array.from(
+  { length: 22 },
+  (_, index) => `M${(2 + index * 16.27).toFixed(1)} 2l6.1 11l6.2 -11`,
+).join('');
+export const Stitches = () => (
+  <svg className="stitches" aria-hidden="true" viewBox="0 0 358 16">
+    <path d={STITCHES} />
+  </svg>
+);

@@ -5,6 +5,8 @@ const PATHS = {
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
   down: 'M6 9l6 6 6-6',
   edit: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M8 14v6',
+  key: 'M8 15a4 4 0 110-8 4 4 0 010 8zM12 11h9M18 11v4M15 11v3',
+  mail: 'M3 6h18v12H3zM3 7l9 7 9-7',
   menu: 'M5 12h.01M12 12h.01M19 12h.01',
   next: 'M9 6l6 6-6 6',
   people:

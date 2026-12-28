@@ -3,31 +3,11 @@ import { env } from 'cloudflare:workers';
 import { expect, it, vi } from 'vitest';
 import { takeRows } from '../src/db/daily-usage.ts';
 import { broken } from './support/bucket.ts';
+import { metered } from './support/metered.ts';
 import { count, edit, outcome, Server } from './support/server.ts';
 
 const LIMITED = [429, 'daily_limit'];
 const DAY = 24 * 60 * 60 * 1000;
-
-/** 書いた行の数を足していく D1 */
-function metered(database: D1Database) {
-  let rows = 0;
-  const add = <T extends D1Result>(result: T): T => {
-    rows += result.meta.rows_written;
-    return result;
-  };
-  const wrap = (statement: D1PreparedStatement): D1PreparedStatement => {
-    const all = async () => add(await statement.all());
-    return {
-      bind: (...values: unknown[]) => wrap(statement.bind(...values)),
-      all,
-      run: async () => add(await statement.run()),
-      // raw() は書いた数を返さないので、all() から作る
-      raw: async () => (await all()).results.map((row) => Object.values(row)),
-    } as unknown as D1PreparedStatement;
-  };
-  const DB = { prepare: (query: string) => wrap(database.prepare(query)) } as unknown as D1Database;
-  return { DB, written: () => rows };
-}
 
 it('書く前に数えた行が、実際に書いた行と同じになる。読むときと断るときは 0 行', async () => {
   const { DB, written } = metered(env.DB);
@@ -43,9 +23,6 @@ it('書く前に数えた行が、実際に書いた行と同じになる。読�
     return [(await counted()) - before[0], written() - before[1]];
   };
   const same = (rows: number) => [rows, rows];
-  // 初めての人の分は、行と一意の索引。数えずに、余裕でまかなう
-  expect(await rowsOf(() => a.send('GET'))).toEqual([0, 2]);
-  await b.send('GET');
   const work = await a.create();
   expect(await rowsOf(() => a.create())).toEqual(same(2));
   expect(await rowsOf(() => a.send('PUT', `/${work.id}`, edit(work)))).toEqual(same(2));

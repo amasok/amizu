@@ -1,9 +1,9 @@
 import type { Health } from '@amizu/contract';
 import { Hono } from 'hono';
 import { defineMiddleware } from 'hono/handler';
-import { ACCESS_HEADER, accessVerifier } from '../auth/access.ts';
-import { localUser } from '../auth/local-user.ts';
-import { userIdOf } from '../auth/users.ts';
+import { sessionToken } from '../auth/cookies.ts';
+import { accountRoutes, loginRoutes, type LoginTools } from '../auth/routes.ts';
+import { findSession } from '../auth/sessions.ts';
 import { takeRows } from '../db/daily-usage.ts';
 import { photosRoutes, signedPhotosRoutes } from '../photos/routes.ts';
 import { photoStore } from '../photos/store.ts';
@@ -14,16 +14,16 @@ import { failure } from './failure.ts';
 import { limitBody, ownRequest } from './guards.ts';
 import type { SignedInEnv } from './signed-in.ts';
 
-/**
- * @param now いまの時刻。テストで進めるために受け取る
- * @param fetchKeys Access の公開鍵を取りに行く
- */
-export function createApp(
-  now: () => number = Date.now,
-  fetchKeys: typeof fetch = (input, init) => fetch(input, init),
-) {
+const TOOLS: LoginTools = {
+  now: Date.now,
+  send: (input, init) => fetch(input, init),
+  wait: (milliseconds) => scheduler.wait(milliseconds),
+};
+
+/** @param tools 時刻・メールの送信・待ち時間。テストで差し替える */
+export function createApp(tools: LoginTools = TOOLS) {
+  const { now } = tools;
   const app = new Hono<SignedInEnv>();
-  const verifyAccess = accessVerifier(fetchKeys);
 
   app.use(apiHeaders);
   app.use('/api/*', ownRequest, limitBody);
@@ -32,27 +32,25 @@ export function createApp(
 
   /** だれの要求かを確かめ、その人から見た作品と写真を渡す。確かめられなければ断る */
   const signedIn = defineMiddleware<SignedInEnv>(async (c, next) => {
-    const { DB, ACCESS_TEAM_DOMAIN, ACCESS_AUD, DAILY_ROW_LIMIT, PHOTOS, PHOTO_STORAGE_LIMIT } =
-      c.env;
+    const { DB, DAILY_ROW_LIMIT, PHOTOS, PHOTO_STORAGE_LIMIT } = c.env;
     const time = now();
-    const email =
-      localUser(c.env, new URL(c.req.url)) ??
-      (await verifyAccess(
-        c.req.header(ACCESS_HEADER),
-        { teamDomain: ACCESS_TEAM_DOMAIN, audience: ACCESS_AUD },
-        time,
-      ));
-    if (email === null) return failure(c, 401, 'unauthorized');
-    const userId = await userIdOf(DB, email, time);
+    const session = await findSession(c.env, sessionToken(c), time);
+    if (!session) return failure(c, 401, 'unauthorized');
+    const { userId } = session;
     const take = (rows: number) => takeRows(DB, Number(DAILY_ROW_LIMIT), time, rows);
     const storage = { d1: DB, bucket: PHOTOS, limit: Number(PHOTO_STORAGE_LIMIT) };
     const photos = photoStore(storage, userId, now, take);
+    c.set('session', session);
     c.set('photos', photos);
     c.set('works', workStore(DB, userId, time, take, photos.discardDue));
     return next();
   });
 
-  app.use('/api/works/*', signedIn);
+  app.route('/api', loginRoutes(tools));
+  for (const path of ['/api/session', '/api/settings', '/api/passkeys/*', '/api/works/*']) {
+    app.use(path, signedIn);
+  }
+  app.route('/api', accountRoutes(now));
   app.route('/api/works', worksRoutes());
   app.route('/api/works', photosRoutes());
 

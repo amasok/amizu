@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { listWorks, photoUrl } from './api.ts';
 import { Icon } from './icons.tsx';
 import { SOURCE_KINDS, STATUSES } from './labels.ts';
-import { Link, LoadFailed, Loading } from './parts.tsx';
+import { Link, LoadFailed, Loading, Stitches } from './parts.tsx';
 import { useLoaded } from './use-loaded.ts';
 
 const FILTERS: [Status | null, string][] = [
@@ -22,7 +22,12 @@ export function WorkList() {
   return (
     <>
       <header className="top">
-        <h1>作品</h1>
+        <div className="heading">
+          <h1>作品</h1>
+          <Link to="/settings" className="icon-button" label="設定">
+            <Icon name="edit" />
+          </Link>
+        </div>
         {works.length > 0 && (
           <div className="filters" role="group" aria-label="状態でしぼり込む">
             {FILTERS.map(([status, label]) => (
@@ -115,15 +120,4 @@ const Welcome = () => (
       寸法や糸は後から足せます。
     </p>
   </main>
-);
-
-/** 編み目の飾り */
-const STITCHES = Array.from(
-  { length: 22 },
-  (_, index) => `M${(2 + index * 16.27).toFixed(1)} 2l6.1 11l6.2 -11`,
-).join('');
-const Stitches = () => (
-  <svg className="stitches" aria-hidden="true" viewBox="0 0 358 16">
-    <path d={STITCHES} />
-  </svg>
 );

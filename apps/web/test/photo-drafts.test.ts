@@ -40,6 +40,25 @@ function server(failing: Record<string, ApiError> = {}) {
 const quiet = () => undefined;
 
 describe('写真を送る', () => {
+  it('ログインが切れたままなら、残りは送らずに残し、知らせは 1 つにする', async () => {
+    const expired = new ApiError('unauthorized');
+    const { api, calls } = server({ 'add a': expired });
+    const drafts = { photos: [added('a'), added('b'), added('c')], removed: [] };
+    const result = await savePhotos(drafts, api, quiet);
+    expect(calls).toEqual(['add a']);
+    expect(result.failures).toEqual([`a.jpg を送れませんでした。${expired.message}`]);
+    expect(result.drafts.photos.map(({ content }) => content instanceof Blob)).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    const removing = server({ 'remove x': expired });
+    const after = await savePhotos({ ...drafts, removed: ['x', 'y'] }, removing.api, quiet);
+    expect(removing.calls).toEqual(['remove x']);
+    expect(after.drafts.removed).toEqual(['x', 'y']);
+    expect(after.drafts.photos).toHaveLength(3);
+  });
+
   it('外す・足す・方向を直すものだけを送り、進み具合を知らせる', async () => {
     const { api, calls } = server();
     const progress: string[] = [];

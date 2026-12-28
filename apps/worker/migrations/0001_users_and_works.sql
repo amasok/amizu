@@ -1,6 +1,6 @@
 CREATE TABLE users (
   id TEXT NOT NULL PRIMARY KEY,
-  -- Access が確かめたメールアドレス。小文字にそろえる
+  -- 小文字にそろえたメールアドレス
   email TEXT NOT NULL UNIQUE,
   created_at INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;

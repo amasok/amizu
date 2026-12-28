@@ -21,6 +21,16 @@ export const errorSchema = z.object({
     'unsupported_media_type',
     // アプリ全体の、1 日に書ける量を使い切った
     'daily_limit',
+    // 番号が違うか、期限が切れたか、使えなくなっている。どれかは分けない
+    'invalid_code',
+    'invalid_passkey',
+    // ログインしてから時間がたっているので、し直しが要る
+    'login_again',
+    'too_many_passkeys',
+    // ログインとパスキーのために 1 日に書ける量を、アプリ全体で使い切った
+    'login_limit',
+    // 同じ接続元から、続けて試しすぎている
+    'too_many_requests',
     'internal_error',
   ]),
 });

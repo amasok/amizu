@@ -1,5 +1,6 @@
 // 本物の Worker・D1・R2 (手元) で、作品を登録して消すまで。中身は架空のもの
 import { expect, type Page, test } from '@playwright/test';
+import { signIn } from './sign-in.ts';
 import { picture, SECRET, withExif } from './support.ts';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -33,7 +34,8 @@ test('登録 → 一覧 → 編集 → 削除', async ({ page, context }) => {
   });
 
   // 名前だけで登録できる
-  await page.goto('/');
+  await signIn(page, 'works-1@example.com');
+  errors.length = 0;
   await expect(page.getByText('最初の作品を登録しましょう')).toBeVisible();
   await page.getByRole('link', { name: '作品を登録' }).click();
   await button(page, '登録する').click();
@@ -124,6 +126,7 @@ test('登録 → 一覧 → 編集 → 削除', async ({ page, context }) => {
 });
 
 test('写真をまとめて登録 → 1 枚足す → 1 枚外す → 作品を消す', async ({ page }) => {
+  await signIn(page, 'works-2@example.com');
   await page.goto('/works/new');
   await page.getByLabel('名前', { exact: true }).fill('ペンギン');
   await chooser(page).setInputFiles([

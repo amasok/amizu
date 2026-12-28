@@ -4,7 +4,7 @@
   "name": "amizu-local",
   "main": "src/app/index.ts",
   "compatibility_date": "2026-12-17",
-  // Access を通らない入口を作らない
+  // 決めたドメインのほかに、入口を作らない。パスキーはドメインに結びつくため
   "workers_dev": false,
   "preview_urls": false,
   "assets": {
@@ -21,49 +21,91 @@
     "APP_ENV": "local",
     // デプロイのときに --var で渡す
     "APP_VERSION": "dev",
-    // 手元とテストだけで使う架空の利用者。env の下には引き継がれない
-    "LOCAL_USER_EMAIL": "local@example.com",
-    // 手元では Access を通らない。空なら、Access の確かめは必ず断る
-    "ACCESS_TEAM_DOMAIN": "",
-    "ACCESS_AUD": "",
+    // ここから 4 つは、手元とテストだけで使う架空の値。env の下には引き継がれない。
+    // 手元のメールは送らず、tools/mail-sink が受け取る
+    "ALLOWED_EMAILS": "hana@example.com",
+    "LOGIN_KEY": "local-only-login-key-0123456789abcdef",
+    "RESEND_API_KEY": "",
+    "MAIL_FROM": "",
+    // 順に、dev:worker・dev:web・画面のテスト
+    "PASSKEY_ORIGINS": "http://localhost:8787,http://localhost:5173,http://localhost:8890",
     // 空なら、署名付き URL は必ず断る
     "PHOTO_URL_KEY": "",
-    "DAILY_ROW_LIMIT": "2400",
+    "DAILY_ROW_LIMIT": "2000",
+    "LOGIN_ROW_LIMIT": "400",
+    "MAIL_DAILY_LIMIT": "10",
+    "MAIL_MONTHLY_LIMIT": "200",
     "PHOTO_STORAGE_LIMIT": "100000000",
   },
   "d1_databases": [
     { "binding": "DB", "database_name": "amizu-local", "migrations_dir": "migrations" },
   ],
   "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "amizu-photos-local" }],
+  // ログインを試せる回数。接続元ごとに数える。手元では、画面のテストを並行して流せる大きさにする
+  "ratelimits": [
+    {
+      "name": "LOGIN_LIMITER",
+      "namespace_id": "5101",
+      "simple": { "limit": 1000, "period": 60 },
+    },
+  ],
   "env": {
     "development": {
       "name": "amizu-dev",
       "vars": {
         "APP_ENV": "development",
         "APP_VERSION": "unknown",
-        // 1 日に D1 へ書ける行と、写真の合計 (バイト)。アプリ全体で数える (docs/design.md の「料金の守り」)
-        "DAILY_ROW_LIMIT": "500",
+        // 変えると、登録したパスキーは使えなくなる
+        "PASSKEY_ORIGINS": "https://amizu-dev.kounoco.net",
+        // 1 日に D1 へ書ける行 (作品とログイン)、送れるメール、写真の合計 (バイト)。
+        // アプリ全体で数える (docs/design.md の「料金の守り」)
+        "DAILY_ROW_LIMIT": "350",
+        "LOGIN_ROW_LIMIT": "150",
+        "MAIL_DAILY_LIMIT": "5",
+        "MAIL_MONTHLY_LIMIT": "50",
         "PHOTO_STORAGE_LIMIT": "100000000",
       },
-      "secrets": { "required": ["ACCESS_TEAM_DOMAIN", "ACCESS_AUD", "PHOTO_URL_KEY"] },
+      "secrets": {
+        "required": ["ALLOWED_EMAILS", "LOGIN_KEY", "RESEND_API_KEY", "MAIL_FROM", "PHOTO_URL_KEY"],
+      },
       "d1_databases": [
         { "binding": "DB", "database_name": "amizu-dev", "migrations_dir": "migrations" },
       ],
       "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "amizu-photos-dev" }],
+      "ratelimits": [
+        {
+          "name": "LOGIN_LIMITER",
+          "namespace_id": "5201",
+          "simple": { "limit": 10, "period": 60 },
+        },
+      ],
     },
     "production": {
       "name": "amizu",
       "vars": {
         "APP_ENV": "production",
         "APP_VERSION": "unknown",
-        "DAILY_ROW_LIMIT": "2400",
+        "PASSKEY_ORIGINS": "https://amizu.kounoco.net",
+        "DAILY_ROW_LIMIT": "2000",
+        "LOGIN_ROW_LIMIT": "400",
+        "MAIL_DAILY_LIMIT": "10",
+        "MAIL_MONTHLY_LIMIT": "200",
         "PHOTO_STORAGE_LIMIT": "900000000",
       },
-      "secrets": { "required": ["ACCESS_TEAM_DOMAIN", "ACCESS_AUD", "PHOTO_URL_KEY"] },
+      "secrets": {
+        "required": ["ALLOWED_EMAILS", "LOGIN_KEY", "RESEND_API_KEY", "MAIL_FROM", "PHOTO_URL_KEY"],
+      },
       "d1_databases": [
         { "binding": "DB", "database_name": "amizu", "migrations_dir": "migrations" },
       ],
       "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "amizu-photos" }],
+      "ratelimits": [
+        {
+          "name": "LOGIN_LIMITER",
+          "namespace_id": "5301",
+          "simple": { "limit": 10, "period": 60 },
+        },
+      ],
     },
   },
 }
