@@ -5,8 +5,8 @@ import {
   TOKEN,
   type Token,
 } from '@amizu/contract';
-import { and, asc, eq, gt, sql } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/d1';
+import { and, asc, eq, gt, type SQL, sql } from 'drizzle-orm';
+import { drizzle, type DrizzleD1Database } from 'drizzle-orm/d1';
 import { isAllowed } from '../auth/allowed.ts';
 import { periodsAt, rowsCount, take } from '../auth/counts.ts';
 import { hashToken, randomToken } from '../auth/secrets.ts';
@@ -79,6 +79,26 @@ export interface TokenOwner {
   userId: string;
 }
 
+const ownerOf = (db: DrizzleD1Database, same: SQL, now: number) =>
+  db
+    .select({
+      tokenId: tokens.id,
+      tokenName: tokens.name,
+      scope: tokens.scope,
+      userId: tokens.userId,
+      email: users.email,
+      lastUsedAt: tokens.lastUsedAt,
+    })
+    .from(tokens)
+    .innerJoin(users, eq(users.id, tokens.userId))
+    .where(and(same, gt(tokens.expiresAt, now)));
+
+/** トークンを確かめる文を 1 回組み立てて、起動した直後の要求のために、コードを読み込ませておく。D1 には送らない */
+export function warmUpTokens(): void {
+  ownerOf(drizzle(null as unknown as D1Database), eq(tokens.tokenHash, ''), 0).toSQL();
+  periodsAt(0);
+}
+
 /**
  * 使えるトークンの持ち主。許可の一覧から外れた人のものは、期限の中でも使えない。
  * 間違ったトークンでは、D1 に書かない
@@ -91,18 +111,7 @@ export async function findTokenOwner(
   if (!SHAPE.test(secret)) return null;
   const same = eq(tokens.tokenHash, await hashToken(secret));
   const db = drizzle(env.DB);
-  const [found] = await db
-    .select({
-      tokenId: tokens.id,
-      tokenName: tokens.name,
-      scope: tokens.scope,
-      userId: tokens.userId,
-      email: users.email,
-      lastUsedAt: tokens.lastUsedAt,
-    })
-    .from(tokens)
-    .innerJoin(users, eq(users.id, tokens.userId))
-    .where(and(same, gt(tokens.expiresAt, now)));
+  const [found] = await ownerOf(db, same, now);
   if (!found || !isAllowed(env.ALLOWED_EMAILS, found.email)) return null;
 
   // 使った日を残すのは 1 日 1 回まで。枠を使い切っていれば残さず、そのまま使わせる

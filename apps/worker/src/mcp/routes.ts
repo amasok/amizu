@@ -6,6 +6,8 @@ import { failure, read } from '../app/failure.ts';
 import { isOwnOrigin, limitJson, limitRate, secureOrigin } from '../app/guards.ts';
 import { storesFor } from '../app/signed-in.ts';
 import { findTokenOwner, type TokenOwner } from '../tokens/store.ts';
+import { answerDirectly } from './direct.ts';
+import type { ToolContext } from './tool.ts';
 import { createServer } from './tools.ts';
 
 interface McpEnv {
@@ -41,26 +43,38 @@ export function mcpRoutes(now: () => number) {
       parsedBody = (await read(c, z.record(z.string(), z.unknown()))) ?? undefined;
       if (!parsedBody) return failure(c, 400, 'invalid_request');
     }
-    const { APP_VERSION, PHOTO_URL_KEY } = c.env;
-    const context = {
+    const { APP_VERSION: version, PHOTO_URL_KEY } = c.env;
+    const { scope, userId } = c.var.owner;
+    const contextOf = (): ToolContext => ({
       ...storesFor(c.env, c.var.owner, now),
-      version: APP_VERSION,
-      scope: c.var.owner.scope,
+      version,
+      scope,
       signing: { key: PHOTO_URL_KEY, origin: c.var.origin },
       // トークンを増やしても回数が増えないように、人ごとに数える
-      canList: async () =>
-        (await c.env.MCP_LIST_LIMITER.limit({ key: c.var.owner.userId })).success,
+      canList: async () => (await c.env.MCP_LIST_LIMITER.limit({ key: userId })).success,
       now,
-    };
-    // 知らせを待ち続けるつなぎ方は、使わないので受け付けない
-    const handler = createMcpHandler(() => createServer(context), { maxSubscriptions: 0 });
-    const response = await handler.fetch(c.req.raw, { ...(parsedBody && { parsedBody }) });
+    });
+    const answered =
+      parsedBody &&
+      (await answerDirectly(c.req.raw.headers, parsedBody, { scope, version }, contextOf));
+    const response = answered ?? (await askSdk(c.req.raw, parsedBody, contextOf));
     const headers = new Headers(response.headers);
     headers.set('Cache-Control', 'no-store');
     return new Response(response.body, { status: response.status, headers });
   });
 
   return app;
+}
+
+/** SDK に答えさせる。サーバーは要求ごとに作り、使い回さない */
+function askSdk(
+  request: Request,
+  parsedBody: Record<string, unknown> | undefined,
+  contextOf: () => ToolContext,
+): Promise<Response> {
+  // 知らせを待ち続けるつなぎ方は、使わないので受け付けない
+  const handler = createMcpHandler(() => createServer(contextOf()), { maxSubscriptions: 0 });
+  return handler.fetch(request, { ...(parsedBody && { parsedBody }) });
 }
 
 /** 暗号化していない要求は、トークンを見る前に断る。写真の URL も、ここを通った origin だけで作る */
