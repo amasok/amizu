@@ -1,7 +1,7 @@
 // 記号図で段を選び、入れるものを選んで印刷するまで。見本の編み図は tools/sample/seed.ts が入れる
 import { expect, type Page, test } from '@playwright/test';
 import { signIn } from './sign-in.ts';
-import { picture } from './support.ts';
+import { picture, readApi } from './support.ts';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const link = (page: Page, name: string) => page.getByRole('link', { name, exact: true });
@@ -205,7 +205,7 @@ test('写真は、読み終わってから印刷する。読めない写真は�
   await page.getByRole('button', { name: '保存' }).click();
   await expect(page.getByRole('heading', { level: 1, name: '見本のくま' })).toBeVisible();
   const id = /works\/([^/]+)/.exec(page.url())?.[1] ?? '';
-  const response = await page.request.get(`/api/works/${id}`);
+  const response = await readApi(page, `/api/works/${id}`);
   const { photos } = (await response.json()) as { photos: { id: string; view: string }[] };
   // 紙に入れる順。正面が先
   const order = photos.toSorted((a, b) => Number(b.view === 'front') - Number(a.view === 'front'));

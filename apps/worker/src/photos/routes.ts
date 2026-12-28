@@ -14,12 +14,7 @@ export function photosRoutes() {
 
   app.get(path, async (c) => {
     const { workId, id } = c.req.param();
-    // 見えるかは毎回確かめる。中身は変わらないので、同じ写真を送り直すことだけを省く
-    const cache = { 'Cache-Control': 'private, no-cache', ETag: `"${id}"` };
-    if (c.req.header('If-None-Match') === cache.ETag && (await c.var.photos.find(workId, id))) {
-      return c.body(null, 304, cache);
-    }
-    return jpeg(c, await c.var.photos.body(workId, id), cache);
+    return jpeg(c, await c.var.photos.body(workId, id));
   });
 
   app.put(path, async (c) => {
@@ -63,10 +58,8 @@ export function signedPhotosRoutes(now: () => number) {
   return app;
 }
 
-const jpeg = (c: Context, photo: R2ObjectBody | null, headers: Record<string, string> = {}) =>
-  photo
-    ? c.body(photo.body, 200, { ...headers, 'Content-Type': 'image/jpeg' })
-    : failure(c, 404, 'not_found');
+const jpeg = (c: Context, photo: R2ObjectBody | null) =>
+  photo ? c.body(photo.body, 200, { 'Content-Type': 'image/jpeg' }) : failure(c, 404, 'not_found');
 
 const answer = (c: Context, result: Result<Photo>) =>
   result.ok ? c.json(result.value) : refused(c, result.reason);

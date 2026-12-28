@@ -1,6 +1,7 @@
 // 見本の編み図 (tools/sample/seed.ts が手元の DB に入れる) を、表で見て、材料を確かめ、確定するまで
 import { expect, type Page, test } from '@playwright/test';
 import { signIn } from './sign-in.ts';
+import { readApi } from './support.ts';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const link = (page: Page, name: string) => page.getByRole('link', { name, exact: true });
@@ -111,13 +112,13 @@ test('広い画面では、作品と編み図を並べ、その場で確定で�
 
   // 作品を消すと、版も読めなくなる
   const id = /works\/([^/]+)/.exec(page.url())?.[1] ?? '';
-  expect((await page.request.get(`/api/works/${id}/versions/1`)).status()).toBe(200);
+  expect((await readApi(page, `/api/works/${id}/versions/1`)).status()).toBe(200);
   await button(page, '作品のメニュー').click();
   await button(page, '作品を削除').click();
   await expect(page.getByRole('dialog')).toContainText('編み図の 1 つの版もすべて消えます');
   await button(page, '削除する').click();
   await expect(title(page, '作品')).toBeVisible();
-  expect((await page.request.get(`/api/works/${id}/versions/1`)).status()).toBe(404);
+  expect((await readApi(page, `/api/works/${id}/versions/1`)).status()).toBe(404);
 });
 
 test('この画面で読めない編み図は、壊れずに知らせる', async ({ page }) => {

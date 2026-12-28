@@ -156,7 +156,6 @@ export function photoStore(
   }
 
   return {
-    find,
     discardDue,
 
     async body(workId: string, id: string): Promise<R2ObjectBody | null> {

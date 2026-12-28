@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { APIResponse, Page } from '@playwright/test';
 
 /** 付属情報に入れておく、残ってはいけない文字 */
 export const SECRET = 'EXAMPLE-LOCATION';
@@ -59,10 +59,16 @@ export function withExif(file: ImageFile): ImageFile {
   };
 }
 
+/** 画面と同じに、いまの人の ID を付けて API から読む */
+export async function readApi(page: Page, path: string): Promise<APIResponse> {
+  const session = await page.request.get('/api/session');
+  const { userId } = (await session.json()) as { userId: string };
+  return page.request.get(path, { headers: { 'Amizu-User': userId } });
+}
+
 /** いまの人に見える作品の名前。並行して流れるほかのテストの、全員に見せた作品も入る */
-export const workNames = (page: Page): Promise<string[]> =>
-  page.evaluate(async () => {
-    const response = await fetch('/api/works');
-    const { works } = (await response.json()) as { works: { name: string }[] };
-    return works.map(({ name }) => name);
-  });
+export async function workNames(page: Page): Promise<string[]> {
+  const response = await readApi(page, '/api/works');
+  const { works } = (await response.json()) as { works: { name: string }[] };
+  return works.map(({ name }) => name);
+}

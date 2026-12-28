@@ -205,7 +205,7 @@ describe('別のタブで人が替わったとき', () => {
     expect((await tab.post('/works', work)).status).toBe(201);
   });
 
-  it('書き込みは、だれの画面かを必ず書かせる。写真を読むだけなら要らない', async () => {
+  it('書き込みも読み取りも、だれの画面かを必ず書かせる', async () => {
     const server = new Server();
     const { Cookie } = await server.signIn(A);
     const send = (method: string, headers: Record<string, string> = {}) =>
@@ -221,7 +221,7 @@ describe('別のタブで人が替わったとき', () => {
       });
     expect(await outcome(await send('POST'))).toEqual(OTHER_USER);
     expect(await outcome(await send('POST', { [USER_HEADER]: '' }))).toEqual(OTHER_USER);
-    expect((await send('GET')).status).toBe(200);
+    expect(await outcome(await send('GET'))).toEqual(OTHER_USER);
   });
 });
 

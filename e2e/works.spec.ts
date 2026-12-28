@@ -1,7 +1,7 @@
 // 本物の Worker・D1・R2 (手元) で、作品を登録して消すまで。中身は架空のもの
 import { expect, type Page, test } from '@playwright/test';
 import { signIn } from './sign-in.ts';
-import { picture, SECRET, withExif, workNames } from './support.ts';
+import { picture, readApi, SECRET, withExif, workNames } from './support.ts';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const title = (page: Page, name: string | RegExp) =>
@@ -161,17 +161,12 @@ test('写真をまとめて登録 → 1 枚足す → 1 枚外す → 作品を�
 
   // 小さく描き直され、向きは見たとおりで、付属情報は残らない
   await expect.poll(() => sizes(page)).toContainEqual([1024, 2048]);
-  const stored = await page.evaluate(async () => {
-    const link = document.querySelector('main a[href*="/photos/"]');
-    const response = await fetch(`/api${link?.getAttribute('href') ?? ''}`);
-    return {
-      type: response.headers.get('content-type'),
-      text: new TextDecoder('latin1').decode(await response.arrayBuffer()),
-    };
-  });
-  expect(stored.type).toBe('image/jpeg');
-  expect(stored.text).not.toContain(SECRET);
-  expect(stored.text).not.toContain('Exif');
+  const shown = await page.locator('main a[href*="/photos/"]').first().getAttribute('href');
+  const stored = await readApi(page, `/api${shown ?? ''}`);
+  expect(stored.headers()['content-type']).toBe('image/jpeg');
+  const text = (await stored.body()).toString('latin1');
+  expect(text).not.toContain(SECRET);
+  expect(text).not.toContain('Exif');
 
   // 1 枚足す
   await button(page, '作品のメニュー').click();
@@ -220,5 +215,5 @@ test('写真をまとめて登録 → 1 枚足す → 1 枚外す → 作品を�
   await expect.poll(() => sizes(page)).toEqual([[1024, 2048]]);
   await page.getByRole('link', { name: 'ペンギン' }).click();
   await removeWork(page);
-  expect((await page.request.get(photo ?? '')).status()).toBe(404);
+  expect((await readApi(page, photo ?? '')).status()).toBe(404);
 });

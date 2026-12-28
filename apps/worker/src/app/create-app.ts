@@ -38,10 +38,11 @@ export function createApp(tools: LoginTools = TOOLS) {
   const signedIn = defineMiddleware<SignedInEnv>(async (c, next) => {
     const session = await findSession(c.env, sessionToken(c), now());
     if (!session) return failure(c, 401, 'unauthorized');
-    // 画面が思っている人と違えば断る。写真を読むだけの <img> は、ヘッダを付けられない
+    // 画面が思っている人と違えば断る。ヘッダのない要求は、アドレスを直に開いたものなので、これも断る。
+    // だれかをまだ知らない画面が、初めに読むログインの確かめだけは、ヘッダがなくても通す
     const expected = c.req.header(USER_HEADER);
-    const reads = c.req.method === 'GET' && expected === undefined;
-    if (!reads && expected !== session.userId) return failure(c, 409, 'other_user');
+    const asks = c.req.method === 'GET' && c.req.path === '/api/session' && expected === undefined;
+    if (!asks && expected !== session.userId) return failure(c, 409, 'other_user');
     const author = { userId: session.userId, tokenId: null, tokenName: null };
     const { photos, works, patterns } = storesFor(c.env, author, now);
     c.set('session', session);

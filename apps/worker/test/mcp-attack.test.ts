@@ -510,6 +510,21 @@ describe('別の人の画面からの書き込み', () => {
     }
   });
 
+  it('だれの画面かを言わない読み取りは、ログインの確かめのほか、どれも 409', async () => {
+    const { Cookie } = await server.signIn(A);
+    const reads = createApp()
+      .routes.filter(({ method, path }) => method === 'GET' && path.startsWith('/api/'))
+      .map(({ path }) => path)
+      .filter((path) => !['/api/health', '/api/session'].includes(path));
+    expect(reads).toContain('/api/works/:workId/photos/:id');
+    expect(reads.length).toBeGreaterThan(5);
+    for (const path of reads) {
+      const url = path.replaceAll(/:\w+/g, crypto.randomUUID());
+      const response = await server.fetch(url, { headers: { Cookie } });
+      expect(await outcome(response), path).toEqual([409, 'other_user']);
+    }
+  });
+
   it('HEAD や、違う人の ID を付けた読み取りも通さない', async () => {
     const { Cookie } = await server.signIn(A);
     const other = (await b.signIn())[USER_HEADER];
