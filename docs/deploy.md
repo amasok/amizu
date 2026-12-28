@@ -16,6 +16,12 @@
 
 ## 初めて公開するとき
 
+macOS なら、4 のトークンと 3 の `RESEND_API_KEY` は、まとめて次で済む (3 のほかの値は先に置く)。要る画面を開き、貼り付けた値を確かめてから登録する。
+
+```sh
+CLOUDFLARE_ACCOUNT_ID=<アカウント ID> tools/deploy/register-keys.sh development
+```
+
 上から順に行う。**Environment より先に `DEPLOY_ENABLED` を `true` にしない。** Environment がないと、GitHub が承認も制限もないものを自動で作るため。
 
 `gh`・`jq`・`openssl` を使う。リポジトリの持ち主のアカウントで、リポジトリのルートで `npm ci` をしてから始める。
