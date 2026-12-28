@@ -20,19 +20,21 @@ mail_domain=mail.kounoco.net
 api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"
 cd "$(dirname "$0")/../.."
 
-for command in gh jq curl npx osascript; do
+for command in gh jq curl npx osascript pbpaste pbcopy; do
   command -v "$command" > /dev/null || { echo "$command がありません" >&2; exit 1; }
 done
 gh auth status > /dev/null 2>&1 || { echo "先に gh auth login をしてください" >&2; exit 1; }
 
-# 入れた文字が見えないダイアログ。取り消すと、ここで終わる
+# コピーした値を読む。ポップアップの入力欄には貼り付けが効かないことがあるので、使わない。
+# 取り消すと、ここで終わる
 ask() {
-  osascript - "$1" << 'APPLESCRIPT' | tr -d '[:space:]'
+  osascript - "$1" << 'APPLESCRIPT' > /dev/null || return 1
 on run argv
   activate
-  return text returned of (display dialog (item 1 of argv) with title "amizu" default answer "" with hidden answer buttons {"やめる", "登録"} default button "登録" cancel button "やめる")
+  display dialog (item 1 of argv) with title "amizu" buttons {"やめる", "コピーした"} default button "コピーした" cancel button "やめる"
 end run
 APPLESCRIPT
+  pbpaste | tr -d '[:space:]'
 }
 
 # トークンはヘッダのファイルとして渡す。printf は bash の中で動くので、ps に出ない
@@ -47,13 +49,13 @@ echo "1/2 Resend のキー"
 open https://resend.com/api-keys
 note=
 while true; do
-  key=$(ask "${note}開いた Resend の画面で「Create API Key」を押し、次のように作って、出てきたキーを貼り付けてください。
+  key=$(ask "${note}開いた Resend の画面で「Create API Key」を押し、次のように作って、出てきたキーをコピーしてから「コピーした」を押してください。
 
 ・Name: $worker
 ・Permission: Sending access
 ・Domain: $mail_domain")
   [[ $key =~ ^re_[A-Za-z0-9_]+$ ]] && break
-  note="Resend のキーは re_ で始まります。貼り付けた値を見直してください。
+  note="コピーされているのは Resend のキー (re_ で始まる) ではないようです。もう一度コピーしてください。
 
 "
 done
@@ -112,4 +114,6 @@ fi
 
 printf %s "$token" | gh secret set CLOUDFLARE_API_TOKEN --env "$environment"
 
+# キーをクリップボードに残さない。失敗したときは、やり直せるように残す
+pbcopy < /dev/null
 echo "2 つとも登録しました (${environment})"
