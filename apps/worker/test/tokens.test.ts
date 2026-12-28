@@ -81,8 +81,8 @@ describe('トークン', () => {
     { name: '\u202e', scope: 'read' },
     { name: 'x'.repeat(61), scope: 'read' },
     { name: 'x' },
-    // 書くツールができるまでは作れない
-    { name: 'x', scope: 'write' },
+    { name: 'x', scope: 'admin' },
+    { name: 'x', scope: ['write'] },
     { name: 'x', scope: 'read', userId: 'x' },
   ])('%j は断る', async (body) => {
     const browser = await loggedIn(new Server());

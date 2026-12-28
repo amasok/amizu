@@ -13,6 +13,7 @@ export type Refusal = Extract<
   | 'too_many_versions'
   | 'pattern_storage_full'
   | 'daily_limit'
+  | 'too_many_requests'
 >;
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: Refusal };
 

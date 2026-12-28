@@ -13,17 +13,19 @@ export type ParseResult =
 /** JSON の入れ子。正しい編み図はこれより浅い */
 const MAX_DEPTH = 32;
 
-const utf8Length = (text: string) => {
-  let bytes = 0;
-  for (const char of text) {
-    const code = char.codePointAt(0) ?? 0;
-    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+/** `JSON.stringify` の結果を測る。サロゲートの片割れは `\ud800` の形に直っているので、必ず 2 つで 1 文字 (4 バイト) */
+const utf8Length = (json: string) => {
+  let bytes = json.length;
+  for (let i = 0; i < json.length; i += 1) {
+    const code = json.charCodeAt(i);
+    if (code < 0x80) continue;
+    bytes += code < 0x800 || (code >= 0xd800 && code < 0xe000) ? 1 : 2;
   }
   return bytes;
 };
 
 /** JSON にしても安全かを、再帰せずに確かめる。同じ値を何度も指す入力と輪も、大きさか深さで止まる */
-const scan = (root: unknown): 'not_json' | 'too_large' | 'too_deep' | null => {
+const scan = (root: unknown, limit: number): 'not_json' | 'too_large' | 'too_deep' | null => {
   const stack: { value: unknown; depth: number }[] = [{ value: root, depth: 0 }];
   let size = 0;
   for (let item = stack.pop(); item !== undefined; item = stack.pop()) {
@@ -33,7 +35,7 @@ const scan = (root: unknown): 'not_json' | 'too_large' | 'too_deep' | null => {
     if (typeof value === 'object' && value !== null) {
       const proto: unknown = Object.getPrototypeOf(value);
       if (!Array.isArray(value) && proto !== Object.prototype && proto !== null) return 'not_json';
-      if (Array.isArray(value) && value.length > LIMITS.bytes) return 'too_large';
+      if (Array.isArray(value) && value.length > limit) return 'too_large';
       for (const [key, child] of Object.entries(value)) {
         if (!Array.isArray(value)) size += key.length;
         stack.push({ value: child, depth: depth + 1 });
@@ -41,38 +43,42 @@ const scan = (root: unknown): 'not_json' | 'too_large' | 'too_deep' | null => {
     } else if (['bigint', 'function', 'symbol'].includes(typeof value)) {
       return 'not_json';
     }
-    if (size > LIMITS.bytes) return 'too_large';
+    if (size > limit) return 'too_large';
   }
   return null;
 };
 
 const MESSAGES = {
-  not_json: '編み図は JSON の値で渡します',
-  too_large: `編み図が大きすぎます (JSON で ${String(LIMITS.bytes)} バイトまで)`,
-  too_deep: '編み図の入れ子が深すぎます',
+  not_json: () => '編み図は JSON の値で渡します',
+  too_large: (limit: number) => `編み図が大きすぎます (JSON で ${String(limit)} バイトまで)`,
+  too_deep: () => '編み図の入れ子が深すぎます',
 } as const;
 
 /**
  * 編み図を確かめる。形のエラーがあれば形だけを、なければ目数と参照のエラーをまとめて返す。
- * どんな値を渡しても例外を投げない。返す `pattern` は、省いた欄を埋めた写し
+ * どんな値を渡しても例外を投げない。返す `pattern` は、省いた欄を埋めた写し。
+ * `bytes` で、大きさの上限をさらに小さくできる
  */
-export const parsePattern = (input: unknown): ParseResult => {
+export const parsePattern = (
+  input: unknown,
+  { bytes: limit = LIMITS.bytes }: { bytes?: number } = {},
+): ParseResult => {
   const collector = collectIssues();
   const { add, result } = collector;
   const failed = (): ParseResult => ({ ok: false, ...result() });
   const reject = (code: keyof typeof MESSAGES, actual: number | null = null) => {
-    const expected = { not_json: null, too_large: LIMITS.bytes, too_deep: MAX_DEPTH }[code];
-    add({ code, message: MESSAGES[code], path: [], expected, actual });
+    const expected = { not_json: null, too_large: limit, too_deep: MAX_DEPTH }[code];
+    add({ code, message: MESSAGES[code](limit), path: [], expected, actual });
     return failed();
   };
 
   let value: unknown;
   try {
-    const problem = scan(input);
+    const problem = scan(input, limit);
     if (problem !== null) return reject(problem);
     const text = JSON.stringify(input);
     const bytes = utf8Length(text);
-    if (bytes > LIMITS.bytes) return reject('too_large', bytes);
+    if (bytes > limit) return reject('too_large', bytes);
     value = JSON.parse(text);
   } catch {
     return reject('not_json');
@@ -82,7 +88,7 @@ export const parsePattern = (input: unknown): ParseResult => {
   if (data === null) return failed();
   // 省いた欄を埋めると大きくなる。保存した編み図を読み直しても通るように、もう一度測る
   const bytes = utf8Length(JSON.stringify(data));
-  if (bytes > LIMITS.bytes) return reject('too_large', bytes);
+  if (bytes > limit) return reject('too_large', bytes);
 
   checkIds(add, data);
   data.parts.forEach((part, index) => {

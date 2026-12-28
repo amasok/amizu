@@ -1,4 +1,4 @@
-// 手元の DB に、見本の作品と編み図を入れる。版を書く API はまだないので、SQL で直に入れる。
+// 手元の DB に、見本の作品と編み図を入れる。ログインもトークンも要らないように、SQL で直に入れる。
 // Worker のコードには何も足さず、`wrangler d1 execute --local` だけを使うので、デプロイした DB には届かない
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -48,8 +48,8 @@ export function sampleSql(email: string, now: number): string {
         const json = JSON.stringify(parsed.pattern);
         const createdAt = now - (versions.length - index) * HOUR;
         return `INSERT INTO pattern_versions
-            (work_id, number, reason, author_id, token_id, created_at, bytes, pattern)
-          VALUES (${id}, ${String(index + 1)}, ${text(reason)}, ${owner}, 'sample',
+            (work_id, number, reason, author_id, token_id, token_name, created_at, bytes, pattern)
+          VALUES (${id}, ${String(index + 1)}, ${text(reason)}, ${owner}, 'sample', '見本',
             ${String(createdAt)}, ${String(Buffer.byteLength(reason + json))}, ${text(json)});`;
       }),
     ];

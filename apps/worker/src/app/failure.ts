@@ -20,6 +20,7 @@ const STATUS = {
   too_many_versions: 409,
   pattern_storage_full: 409,
   daily_limit: 429,
+  too_many_requests: 429,
 } as const satisfies Record<Refusal, number>;
 
 export const refused = (c: Context, reason: Refusal) => failure(c, STATUS[reason], reason);

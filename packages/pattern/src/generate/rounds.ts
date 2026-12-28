@@ -53,6 +53,11 @@ const STUFFINGS = ['firm', 'light', 'none'];
 const FIRST = { min: 4, max: 12 } as const;
 /** 寸法を合わせるために、作り直す回数 */
 const TRIES = 5;
+/**
+ * 形を計算する段の合計が、ここに届いたら作り直しをやめる。段の多い部品で、Workers の Free プランの
+ * CPU 時間を使い切らないため。段が多いほど 1 段のずれが小さいので、少ない回数で足りる
+ */
+const ROUNDS_TO_SOLVE = 240;
 
 const issue = (
   code: GenerateIssue['code'],
@@ -302,13 +307,22 @@ export const generateRounds = (input: GenerateInput): GenerateResult => {
   let tall = height ?? 0;
   let best: ReturnType<typeof build> | null = null;
   let failure: GenerateIssue | null = null;
-  for (let i = 0; i < TRIES; i += 1) {
+  // 目数の丸めで、前と同じ段になることが多い
+  const known = new Map<string, ReturnType<typeof build>>();
+  let solved = 0;
+  for (let i = 0; i < TRIES && solved < ROUNDS_TO_SOLVE; i += 1) {
     const counted = countStitches(input, radius, tall);
     if (!counted.ok) {
       failure ??= counted.issue;
       break;
     }
-    const made = build(counted.counts);
+    const key = counted.counts.join();
+    let made = known.get(key);
+    if (made === undefined) {
+      made = build(counted.counts);
+      known.set(key, made);
+      solved += counted.counts.length;
+    }
     if (best === null || made.error < best.error) best = made;
     // 目数の丸めを越えられるように、差をそのまま足し引きする
     radius = Math.max(radius - made.difference.diameter / 2, input.diameter / 4);

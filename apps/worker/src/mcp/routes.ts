@@ -44,6 +44,7 @@ export function mcpRoutes(now: () => number) {
     const context = {
       ...storesFor(c.env, c.var.owner, now),
       version: APP_VERSION,
+      scope: c.var.owner.scope,
       signing: { key: PHOTO_URL_KEY, origin: new URL(c.req.url).origin },
       now,
     };

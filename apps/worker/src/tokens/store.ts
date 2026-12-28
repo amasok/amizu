@@ -1,4 +1,10 @@
-import { type CreateToken, type CreatedToken, TOKEN, type Token } from '@amizu/contract';
+import {
+  type CreateToken,
+  type CreatedToken,
+  type Scope,
+  TOKEN,
+  type Token,
+} from '@amizu/contract';
 import { and, asc, eq, gt, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { isAllowed } from '../auth/allowed.ts';
@@ -68,6 +74,8 @@ export async function revokeToken(
 
 export interface TokenOwner {
   tokenId: string;
+  tokenName: string;
+  scope: Scope;
   userId: string;
 }
 
@@ -86,6 +94,8 @@ export async function findTokenOwner(
   const [found] = await db
     .select({
       tokenId: tokens.id,
+      tokenName: tokens.name,
+      scope: tokens.scope,
       userId: tokens.userId,
       email: users.email,
       lastUsedAt: tokens.lastUsedAt,
@@ -97,7 +107,7 @@ export async function findTokenOwner(
 
   // 使った日を残すのは 1 日 1 回まで。枠を使い切っていれば残さず、そのまま使わせる
   const today = periodsAt(now).day.name;
-  const { tokenId, userId, lastUsedAt } = found;
+  const { tokenId, tokenName, scope, userId, lastUsedAt } = found;
   if (
     (lastUsedAt === null || periodsAt(lastUsedAt).day.name < today) &&
     (await take(env.DB, [rowsCount(env.LOGIN_ROW_LIMIT, now, COUNTING + 1)]))
@@ -107,5 +117,5 @@ export async function findTokenOwner(
       .set({ lastUsedAt: now })
       .where(and(same, sql`${tokens.lastUsedAt} IS ${lastUsedAt}`));
   }
-  return { tokenId, userId };
+  return { tokenId, tokenName, scope, userId };
 }

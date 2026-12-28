@@ -11,12 +11,17 @@ export interface Stores {
   patterns: ReturnType<typeof patternStore>;
 }
 
+/** エージェントが使ってよい、1 日に書ける行の割合。残りは、人が作品と写真を登録する分に取っておく */
+const AGENT_SHARE = 0.75;
+
 /** @param author 版を書く人。トークンで来たエージェントは、確定できない */
 export function storesFor(env: Env, author: Author, now: () => number): Stores {
   const { DB, DAILY_ROW_LIMIT, PHOTOS, PHOTO_STORAGE_LIMIT, PATTERN_STORAGE_LIMIT } = env;
   const { userId } = author;
   const time = now();
-  const take = (rows: number) => takeRows(DB, Number(DAILY_ROW_LIMIT), time, rows);
+  const share = author.tokenId === null ? 1 : AGENT_SHARE;
+  const rowLimit = Math.floor(Number(DAILY_ROW_LIMIT) * share);
+  const take = (rows: number) => takeRows(DB, rowLimit, time, rows);
   const storage = { d1: DB, bucket: PHOTOS, limit: Number(PHOTO_STORAGE_LIMIT) };
   const photos = photoStore(storage, userId, now, take);
   const patterns = patternStore(
