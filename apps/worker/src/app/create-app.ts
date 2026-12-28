@@ -5,6 +5,8 @@ import { sessionToken } from '../auth/cookies.ts';
 import { accountRoutes, loginRoutes, type LoginTools } from '../auth/routes.ts';
 import { findSession } from '../auth/sessions.ts';
 import { takeRows } from '../db/daily-usage.ts';
+import { patternsRoutes } from '../patterns/routes.ts';
+import { patternStore } from '../patterns/store.ts';
 import { photosRoutes, signedPhotosRoutes } from '../photos/routes.ts';
 import { photoStore } from '../photos/store.ts';
 import { worksRoutes } from '../works/routes.ts';
@@ -32,7 +34,7 @@ export function createApp(tools: LoginTools = TOOLS) {
 
   /** だれの要求かを確かめ、その人から見た作品と写真を渡す。確かめられなければ断る */
   const signedIn = defineMiddleware<SignedInEnv>(async (c, next) => {
-    const { DB, DAILY_ROW_LIMIT, PHOTOS, PHOTO_STORAGE_LIMIT } = c.env;
+    const { DB, DAILY_ROW_LIMIT, PHOTOS, PHOTO_STORAGE_LIMIT, PATTERN_STORAGE_LIMIT } = c.env;
     const time = now();
     const session = await findSession(c.env, sessionToken(c), time);
     if (!session) return failure(c, 401, 'unauthorized');
@@ -42,6 +44,8 @@ export function createApp(tools: LoginTools = TOOLS) {
     const photos = photoStore(storage, userId, now, take);
     c.set('session', session);
     c.set('photos', photos);
+    const patterns = { d1: DB, limit: Number(PATTERN_STORAGE_LIMIT) };
+    c.set('patterns', patternStore(patterns, { userId, tokenId: null }, now, take));
     c.set('works', workStore(DB, userId, time, take, photos.discardDue));
     return next();
   });
@@ -53,6 +57,7 @@ export function createApp(tools: LoginTools = TOOLS) {
   app.route('/api', accountRoutes(now));
   app.route('/api/works', worksRoutes());
   app.route('/api/works', photosRoutes());
+  app.route('/api/works', patternsRoutes());
 
   app.route('/photos', signedPhotosRoutes(now));
 

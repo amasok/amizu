@@ -3,9 +3,11 @@ import { defineConfig, devices } from '@playwright/test';
 const PORT = 8890;
 const WORKER = `http://localhost:${String(PORT)}`;
 /** テストごとに別の人でログインする */
-const EMAILS = ['login', 'works'].flatMap((name) =>
+const EMAILS = ['login', 'works', 'patterns'].flatMap((name) =>
   Array.from({ length: 8 }, (_, index) => `${name}-${String(index + 1)}@example.com`),
 );
+/** 見本の編み図を入れておく人 */
+const SAMPLES = EMAILS.filter((email) => email.startsWith('patterns-'));
 
 export default defineConfig({
   testDir: 'e2e',
@@ -22,6 +24,7 @@ export default defineConfig({
         'cd apps/worker',
         'state=$(mktemp -d)',
         'npx wrangler d1 migrations apply DB --local --persist-to "$state"',
+        `node ../../tools/sample/seed.ts --persist-to "$state" ${SAMPLES.join(' ')}`,
         `npx wrangler dev --port ${String(PORT)} --persist-to "$state" --var ALLOWED_EMAILS:${EMAILS.join()} --var MAIL_DAILY_LIMIT:1000 --var MAIL_MONTHLY_LIMIT:1000 --var LOGIN_ROW_LIMIT:10000`,
       ].join(' && '),
       url: `${WORKER}/api/health`,

@@ -15,6 +15,11 @@ export const errorSchema = z.object({
     'too_many_photos',
     // アプリ全体の、写真の合計の上限に届いた
     'storage_full',
+    // 確定しようとした版より、新しい版がある
+    'newer_version',
+    'too_many_versions',
+    // アプリ全体の、編み図の合計の上限に届いた
+    'pattern_storage_full',
     // JPEG でない
     'invalid_photo',
     'payload_too_large',

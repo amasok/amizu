@@ -2,6 +2,7 @@ import { LIMITS } from '@amizu/contract';
 import { env } from 'cloudflare:workers';
 import { expect, it, vi } from 'vitest';
 import { takeRows } from '../src/db/daily-usage.ts';
+import { Agent } from './support/agent.ts';
 import { broken } from './support/bucket.ts';
 import { metered } from './support/metered.ts';
 import { count, edit, outcome, Server } from './support/server.ts';
@@ -62,6 +63,25 @@ it('書く前に数えた行が、実際に書いた行と同じになる。読�
   // 作品の 2 行と、写真 1 枚ごとに 2 行。片付けは 1 行と、1 枚ごとに 2 行
   expect(await rowsOf(() => a.send('DELETE', `/${work.id}`))).toEqual(same(2 + 4 + 1 + 4));
   expect(await count('photos')).toBe(0);
+
+  // 編み図。保存は版・合計・作品、確定は版・作品。消すときは版ごとに 1 行と、合計
+  const other = await a.create();
+  const agent = new Agent(server, 'a@example.com');
+  const confirm = (number: number) => a.send('PUT', `/${other.id}/confirmation`, { number });
+  expect(await rowsOf(() => agent.save(other, 0))).toEqual(same(4));
+  expect(await rowsOf(() => agent.save(other, 1))).toEqual(same(4));
+  for (const action of [
+    () => agent.save(other, 1),
+    () => agent.save(other, 2, { pattern: {} }),
+    () => a.send('GET', `/${other.id}/versions`),
+    () => a.send('GET', `/${other.id}/versions/2`),
+    () => confirm(1),
+  ]) {
+    expect(await rowsOf(action)).toEqual(same(0));
+  }
+  expect(await rowsOf(() => confirm(2))).toEqual(same(3));
+  expect(await rowsOf(() => confirm(2))).toEqual(same(0));
+  expect(await rowsOf(() => a.send('DELETE', `/${other.id}`))).toEqual(same(2 + 2 + 1));
 });
 
 it('上限に届くと、全員のすべての書き込みを断り、次の日 (UTC) に戻る', async () => {
@@ -79,6 +99,10 @@ it('上限に届くと、全員のすべての書き込みを断り、次の日 
   ]) {
     expect(await outcome(response)).toEqual(LIMITED);
   }
+  expect(await new Agent(server, 'a@example.com').save(work, 0)).toEqual({
+    ok: false,
+    reason: 'daily_limit',
+  });
   expect(await count('works')).toBe(2);
   expect((await a.send('GET')).status).toBe(200);
   server.time += DAY;

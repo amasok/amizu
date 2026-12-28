@@ -9,6 +9,9 @@ export type Refusal = Extract<
   | 'too_many_works'
   | 'too_many_photos'
   | 'storage_full'
+  | 'newer_version'
+  | 'too_many_versions'
+  | 'pattern_storage_full'
   | 'daily_limit'
 >;
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: Refusal };

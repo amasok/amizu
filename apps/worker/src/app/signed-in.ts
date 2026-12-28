@@ -1,4 +1,5 @@
 import type { ActiveSession } from '../auth/sessions.ts';
+import type { patternStore } from '../patterns/store.ts';
 import type { photoStore } from '../photos/store.ts';
 import type { workStore } from '../works/store.ts';
 
@@ -9,5 +10,6 @@ export interface SignedInEnv {
     session: ActiveSession;
     works: ReturnType<typeof workStore>;
     photos: ReturnType<typeof photoStore>;
+    patterns: ReturnType<typeof patternStore>;
   };
 }

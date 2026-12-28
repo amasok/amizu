@@ -14,6 +14,7 @@
     "dev:web": "npm run dev -w @amizu/web",
     "dev:worker": "npm run dev -w @amizu/worker",
     "dev:mail": "node tools/mail-sink/server.ts",
+    "sample": "npm run migrate -w @amizu/worker && node tools/sample/seed.ts",
     "build": "npm run build -w @amizu/web",
     "typegen": "npm run typegen -w @amizu/worker",
     "typecheck": "npm run typegen && npm run typecheck --workspaces && tsc -p tsconfig.json",

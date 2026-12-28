@@ -36,6 +36,7 @@
     "MAIL_DAILY_LIMIT": "10",
     "MAIL_MONTHLY_LIMIT": "200",
     "PHOTO_STORAGE_LIMIT": "100000000",
+    "PATTERN_STORAGE_LIMIT": "50000000",
   },
   "d1_databases": [
     { "binding": "DB", "database_name": "amizu-local", "migrations_dir": "migrations" },
@@ -57,13 +58,14 @@
         "APP_VERSION": "unknown",
         // 変えると、登録したパスキーは使えなくなる
         "PASSKEY_ORIGINS": "https://amizu-dev.kounoco.net",
-        // 1 日に D1 へ書ける行 (作品とログイン)、送れるメール、写真の合計 (バイト)。
+        // 1 日に D1 へ書ける行 (作品とログイン)、送れるメール、写真と編み図の合計 (バイト)。
         // アプリ全体で数える (docs/design.md の「料金の守り」)
         "DAILY_ROW_LIMIT": "350",
         "LOGIN_ROW_LIMIT": "150",
         "MAIL_DAILY_LIMIT": "5",
         "MAIL_MONTHLY_LIMIT": "50",
         "PHOTO_STORAGE_LIMIT": "100000000",
+        "PATTERN_STORAGE_LIMIT": "50000000",
       },
       "secrets": {
         "required": ["ALLOWED_EMAILS", "LOGIN_KEY", "RESEND_API_KEY", "MAIL_FROM", "PHOTO_URL_KEY"],
@@ -91,6 +93,7 @@
         "MAIL_DAILY_LIMIT": "10",
         "MAIL_MONTHLY_LIMIT": "200",
         "PHOTO_STORAGE_LIMIT": "900000000",
+        "PATTERN_STORAGE_LIMIT": "300000000",
       },
       "secrets": {
         "required": ["ALLOWED_EMAILS", "LOGIN_KEY", "RESEND_API_KEY", "MAIL_FROM", "PHOTO_URL_KEY"],
