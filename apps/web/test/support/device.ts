@@ -18,7 +18,7 @@ export function newDevice(): void {
 export const HANA: Session = { userId: 'hana', email: 'hana@example.com', hasPasskey: false };
 export const TARO: Session = { userId: 'taro', email: 'taro@example.com', hasPasskey: false };
 
-export const photo = (id: string) => ({ id, view: 'front' as const, note: '' });
+export const photo = (id: string) => ({ id, view: 'front' as const, note: '', marks: {} });
 export const version = (number: number, confirmedAt: number | null = null): Version => ({
   number,
   reason: '直した',

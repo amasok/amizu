@@ -21,8 +21,8 @@ function CopyTime({ at }: { at: number }) {
   return `${momentText(at, now)} の控えを見ています。`;
 }
 
-/** 書きかけの入力が消えないように、登録と編集の間は出さない */
-export const isWriting = (path: string) => /\/(?:new|edit)(?:\/details)?$/.test(path);
+/** 書きかけの入力が消えないように、登録と編集と、印を付ける間は出さない */
+export const isWriting = (path: string) => /\/(?:(?:new|edit)(?:\/details)?|marks)$/.test(path);
 
 function NewVersion() {
   const hasNew = useNewVersion();

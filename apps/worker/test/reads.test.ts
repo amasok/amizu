@@ -41,7 +41,8 @@ beforeEach(async () => {
     ).bind(LIMITS.worksPerPerson, work.id, theirs.id),
     env.DB.prepare(
       `WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
-       INSERT INTO photos SELECT id, 'p' || i, 'front', '', 1, 100 - i, NULL FROM works, n`,
+       INSERT INTO photos (work_id, id, view, note, bytes, created_at, discard_after)
+       SELECT id, 'p' || i, 'front', '', 1, 100 - i, NULL FROM works, n`,
     ).bind(PHOTO_LIMITS.perWork),
   ]);
   const agent = new Agent(server, A);

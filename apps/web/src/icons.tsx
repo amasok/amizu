@@ -11,6 +11,7 @@ const PATHS = {
   link: 'M10 14a4 4 0 006 0l3-3a4 4 0 00-6-6l-1 1M14 10a4 4 0 00-6 0l-3 3a4 4 0 006 6l1-1',
   lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 017 0v3',
   mail: 'M3 6h18v12H3zM3 7l9 7 9-7',
+  mark: 'M12 3v5M12 16v5M3 12h5M16 12h5M12 12h.01',
   menu: 'M5 12h.01M12 12h.01M19 12h.01',
   minus: 'M5 12h14',
   next: 'M9 6l6 6-6 6',

@@ -63,7 +63,9 @@ describe('ツール', () => {
       photos: { url: string }[];
     };
     // 利用者の文字列は、決まった欄にそのまま入る
-    expect(detail).toEqual({ ...work, photos: [{ ...photo, url: detail.photos[0]?.url }] });
+    const { marks, ...plain } = photo;
+    expect(marks).toEqual({});
+    expect(detail).toEqual({ ...work, photos: [{ ...plain, url: detail.photos[0]?.url }] });
     const url = new URL(detail.photos[0]?.url ?? '');
     expect(url.origin).toBe(ORIGIN);
     const opened = await server.fetch(url.pathname + url.search);

@@ -10,6 +10,7 @@ import { goTo } from './path.ts';
 import { momentText } from './pattern-text.ts';
 import { loadPattern, type LoadedPattern, patternKey } from './pattern-data.ts';
 import { patternBase, type PatternPlace, PatternView, Unreadable } from './pattern-view.tsx';
+import { photoToMark } from './photo-marks.ts';
 import { Photo } from './photo.tsx';
 import { Sheet } from './sheet.tsx';
 import { useCopy } from './use-copy.ts';
@@ -74,7 +75,7 @@ export function WorkDetail(props: { id: string; tab: Tab; number?: number | unde
           <span>{hasPhotos ? '見比べて' : '編み図を確かめて'}、よければ確定できます</span>
         )}
       </div>
-      {!latest && !isOffline && lacksHints(work) && <AddHints id={id} />}
+      {!latest && !isOffline && <Suggestion work={work} />}
       {work.status === 'waiting' && <AskAgent name={work.name} />}
       {canConfirm && <OfflineNote>確定は、つながってからできます。</OfflineNote>}
       {latest && (
@@ -273,7 +274,23 @@ function Photos({ work: { id, photos } }: { work: Work }) {
   );
 }
 
-/** 手がかりが何もないときだけ、頼む前に足せるように出す */
+/** 頼む前に足せるもの。並べるとうるさいので、手がかりが何もなければそれを、あれば印を、1 つだけ勧める */
+function Suggestion({ work }: { work: Work }) {
+  if (lacksHints(work)) return <AddHints id={work.id} />;
+  const photo = photoToMark(work);
+  return photo ? <AddMarks workId={work.id} photoId={photo.id} /> : null;
+}
+
+const AddMarks = ({ workId, photoId }: { workId: string; photoId: string }) => (
+  <Link to={`/works/${workId}/photos/${photoId}/marks`} online className="details-link">
+    <Icon name="mark" />
+    <span>
+      <strong>正面の写真に印を付ける</strong>
+      <small>印を付けると、比率が合いやすくなります。付けなくても頼めます。</small>
+    </span>
+  </Link>
+);
+
 const AddHints = ({ id }: { id: string }) => (
   <Link to={`/works/${id}/edit`} online className="details-link">
     <Icon name="edit" />

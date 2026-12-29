@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { everything, HANA, newDevice, summary, work } from './support/device.ts';
 
-const bear = work('bear', { photos: [{ id: 'front', view: 'front', note: '' }] });
+const bear = work('bear', { photos: [{ id: 'front', view: 'front', note: '', marks: {} }] });
 const SESSION = '/session';
 const LIST = '/works';
 const DETAIL = '/works/bear';

@@ -15,6 +15,7 @@ import { PHOTO_VIEWS } from './labels.ts';
 import { useOffline } from './offline/connection.ts';
 import { Alert, Link, LoadFailed, Loading, OfflineNote } from './parts.tsx';
 import { goBack, goTo } from './path.ts';
+import { canMark, MARKS, markedKinds } from './photo-marks.ts';
 import { Photo as Picture } from './photo.tsx';
 import { Sheet } from './sheet.tsx';
 import { useLoaded } from './use-loaded.ts';
@@ -72,6 +73,7 @@ function Viewer(props: { work: Work; photoId: string; onChange: (work: Work) => 
     );
   }
   const view = PHOTO_VIEWS[photo.view];
+  const marked = markedKinds(photo.marks).length;
   const pathOf = ({ id }: Photo) => `/works/${work.id}/photos/${id}`;
   const close = () => {
     setOpen(null);
@@ -83,7 +85,7 @@ function Viewer(props: { work: Work; photoId: string; onChange: (work: Work) => 
         title={`${view}（${String(index + 1)} / ${String(work.photos.length)}）`}
       />
       <main>
-        <Picture workId={work.id} id={photo.id} alt={`${work.name}の${view}の写真`} />
+        <MarkedPhoto workId={work.id} photo={photo} alt={`${work.name}の${view}の写真`} />
         {photo.note && <p>{photo.note}</p>}
       </main>
       <div className="viewer-actions">
@@ -100,6 +102,12 @@ function Viewer(props: { work: Work; photoId: string; onChange: (work: Work) => 
             </Link>
           ))}
         </nav>
+        {canMark(photo) && (
+          <Link to={`${pathOf(photo)}/marks`} online className="button">
+            <Icon name="mark" />
+            {marked > 0 ? `印を直す（${String(marked)} か所）` : '印を付ける'}
+          </Link>
+        )}
         <OfflineNote>直すのは、つながってからできます。</OfflineNote>
         <div className="columns">
           <button
@@ -153,6 +161,41 @@ function Viewer(props: { work: Work; photoId: string; onChange: (work: Work) => 
             goTo(pathOf(next), { replace: true });
           }}
         />
+      )}
+    </div>
+  );
+}
+
+/** 写真と、付けてある印。写真と同じ収め方をする SVG を重ねるので、場所を計算しなくても合う */
+function MarkedPhoto({ workId, photo, alt }: { workId: string; photo: Photo; alt: string }) {
+  const [shown, setShown] = useState<{ id: string; width: number; height: number } | null>(null);
+  const kinds = markedKinds(photo.marks);
+  const { width, height } = shown?.id === photo.id ? shown : { width: 0, height: 0 };
+  const dots = kinds
+    .map((kind) => {
+      const { x, y } = photo.marks[kind] ?? { x: 0, y: 0 };
+      return `M${String(x * width)} ${String(y * height)}h0`;
+    })
+    .join('');
+  return (
+    <div className="marked-photo">
+      <Picture
+        workId={workId}
+        id={photo.id}
+        alt={alt}
+        onSize={(size) => {
+          setShown({ id: photo.id, ...size });
+        }}
+      />
+      {kinds.length > 0 && width > 0 && (
+        <svg
+          role="img"
+          aria-label={`付けてある印: ${kinds.map((kind) => MARKS[kind].name).join('、')}`}
+          viewBox={`0 0 ${String(width)} ${String(height)}`}
+        >
+          <path d={dots} />
+          <path d={dots} />
+        </svg>
       )}
     </div>
   );
