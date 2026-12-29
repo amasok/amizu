@@ -1,4 +1,5 @@
 import type { Op, Part, Pattern, StitchKind } from '../schema.ts';
+import { center, type Lobes, lobesOf, sampleAt, type Uneven } from './uneven.ts';
 
 export type Gauge = Pattern['gauge'];
 
@@ -21,6 +22,8 @@ export type Ring = {
   radius: number;
   /** 断面のまっすぐな所の長さ。x の向き。鎖から始めない部品は 0 */
   straight: number;
+  /** 場所ごとのずれ。`y` と `radius` は、その平均になる。なければ、どこも同じ高さと丸さ */
+  lobes?: Lobes;
 };
 
 /** 段の目数と、段の高さ */
@@ -89,6 +92,210 @@ const smooth = (radii: readonly number[]): number[] => {
   return current;
 };
 
+/** 山や張り出しの付け方 */
+const LOBE = {
+  /** 近くの目が 1 つ増えるごとに、編み地が外へ折れる角度と、その上限。隣の低い所に引かれるので、真横までは折れない */
+  turn: (35 * Math.PI) / 180,
+  most: (60 * Math.PI) / 180,
+  /** 平らに編んだ角は、辺より √2 倍まで外へ出る */
+  corner: Math.SQRT2 - 1,
+  /** いちばん低い所の、段の高さ (細編みを 1 とする) */
+  least: 0.2,
+  /** 立った編み地で、細編み 1 段ごとに残るずれの割合。平らな編み地では、そのまま残る */
+  keep: 0.75,
+  /** これより小さいずれ (細編みの高さに対する割合) は、なくす */
+  least_seen: 0.02,
+} as const;
+
+/** 1 段の中のずれ。`angle` は、平均の進む向き (真上が 0、外が 90 度) */
+type Swing = {
+  out: Float64Array;
+  up: Float64Array;
+  angle: number;
+  /** むらの大きさ。0 から 1 */
+  weight: number;
+};
+
+/** 前の段までのずれを、いまの段へ運ぶ。立った編み地は、丸い形に戻っていく */
+const carry = (
+  before: Float64Array,
+  below: Float64Array | undefined,
+  angle: number,
+  rows: number,
+  /** 前の輪に対する、いまの輪の半径 */
+  growth: number,
+): Float64Array => {
+  const kept = 1 - (1 - LOBE.keep) * Math.cos(angle) ** 2;
+  // 輪がすぼまると、山も一緒に小さくなる。中心まで閉じれば、ずれは残らない
+  const rate = kept ** rows * Math.min(1, growth);
+  const samples = before.length;
+  const values = before.map(
+    (value, j) => rate * (below ? sampleAt(before, below[j] ?? j / samples) : value),
+  );
+  // 編み入れる場所が偏ると、運んだ後の平均が 0 からずれる
+  center(values);
+  return values;
+};
+
+/** 円に近い輪が、ずれのために長くなる割合 */
+const stretch = (radius: number, out: Float64Array, up: Float64Array): number => {
+  const samples = out.length;
+  const step = (2 * Math.PI) / samples;
+  let length = 0;
+  for (let j = 0; j < samples; j += 1) {
+    const next = (j + 1) % samples;
+    const [a, b] = [out[j] ?? 0, out[next] ?? 0];
+    const across = step * Math.max(0, radius + (a + b) / 2);
+    const rise = (up[next] ?? 0) - (up[j] ?? 0);
+    length += Math.sqrt(across * across + (b - a) ** 2 + rise * rise);
+  }
+  return radius > 1e-9 ? length / (2 * Math.PI * radius) : 1;
+};
+
+type Target = { straight: number; natural: number; length: number };
+
+/** 隣の輪の半径が決まっているときの、次の輪の半径。広がりも縮みも、段の高さまで */
+const reachable = (natural: number, length: number, below: number) =>
+  Math.min(Math.max(natural, below - length, 0), below + length);
+
+/**
+ * むらのある段の、場所ごとの進む向きと長さを決める。平均の半径と段の高さは `targets` に戻すので、
+ * この後の計算は、むらのない部品と同じ
+ */
+const swingRounds = (
+  targets: Target[],
+  uneven: readonly (Uneven | null)[],
+  hole: number,
+  roundMm: number,
+): (Swing | null)[] => {
+  let below = hole;
+  let before = 0;
+  let out: Float64Array | null = null;
+  let up: Float64Array | null = null;
+  return targets.map((target, i) => {
+    const { length, straight } = target;
+    const mark = uneven[i];
+    let { natural } = target;
+    if (out !== null && up !== null) {
+      // 輪郭が波打つ分、同じ目数でも平均の半径は小さい。平らな編み地では、目数の余りとして残す
+      natural /= 1 + (stretch(below, out, up) - 1) * Math.cos(before) ** 2;
+      target.natural = natural;
+    }
+    let radius = reachable(natural, length, below);
+    const slope = Math.min(1, Math.max(-1, (radius - below) / (length * GIVE)));
+    const angle = Math.asin(slope);
+    let swing: Swing | null = null;
+    if (mark?.raises) {
+      swing = swingRound(mark, { angle, before, length, roundMm, first: i === 0 }, straight, below);
+      const [dr, dy] = [center(swing.out), center(swing.up)];
+      swing.angle = Math.atan2(dr, dy);
+      // 目数どおりの半径に届かない段でも、むらが小さければ、むらのない段と同じに扱う
+      const rest = natural - radius;
+      radius = Math.max(0, radius + dr - length * slope);
+      target.natural = radius + rest * (1 - swing.weight);
+      target.length = Math.max(LOBE.least * roundMm, Math.sqrt(dr * dr + dy * dy));
+    }
+    const last = swing?.angle ?? angle;
+    if (out !== null && up !== null) {
+      const rows = length / roundMm;
+      const growth = radius / Math.max(below, 1e-9);
+      out = carry(out, mark?.below, last, rows, growth);
+      up = carry(up, mark?.below, last, rows, growth);
+    }
+    if (swing !== null) {
+      out = out === null ? swing.out : sum(out, swing.out);
+      up = up === null ? swing.up : sum(up, swing.up);
+    }
+    below = radius;
+    before = last;
+    return swing;
+  });
+};
+const sum = (a: Float64Array, b: Float64Array) => a.map((value, j) => value + (b[j] ?? 0));
+
+const swingRound = (
+  { tall, extra, gathered, corner }: Uneven,
+  {
+    angle,
+    before,
+    length,
+    roundMm,
+    first,
+  }: { angle: number; before: number; length: number; roundMm: number; first: boolean },
+  straight: number,
+  below: number,
+): Swing => {
+  // わに編み入れる段は、増減を持たない。長円の両端の増し目は、断面の丸みとして数えてある
+  const local = first ? 0 : gathered * Math.max(0, 1 - straight / Math.max(below, 1e-9));
+  const samples = tall.length;
+  const [out, up] = [new Float64Array(samples), new Float64Array(samples)];
+  let range = 0;
+  for (const value of tall) range = Math.max(range, Math.abs(value));
+  // 高い目で作った角は、もう外へ出ている
+  const point = LOBE.corner * local * Math.max(0, 1 - 2 * range);
+  for (let j = 0; j < samples; j += 1) {
+    const own = before + LOBE.most * Math.tanh((LOBE.turn * (extra[j] ?? 0)) / LOBE.most);
+    const turned = Math.min(Math.PI / 2, Math.max(-Math.PI / 2, own));
+    const way = angle + local * (turned - angle);
+    const sin = Math.sin(way);
+    const reach =
+      Math.max(LOBE.least * roundMm, length + (tall[j] ?? 0) * roundMm) *
+      (1 + point * (corner[j] ?? 0) * sin * sin);
+    out[j] = reach * sin;
+    up[j] = reach * Math.cos(way);
+  }
+  return { out, up, angle, weight: Math.min(1, local + range) };
+};
+
+/** 膨らませた後の輪に、段ごとのずれを足していく */
+const addLobes = (
+  rings: readonly Ring[],
+  swings: readonly (Swing | null)[],
+  uneven: readonly (Uneven | null)[],
+  heights: readonly number[],
+  roundMm: number,
+): Ring[] => {
+  let out: Float64Array | null = null;
+  let up: Float64Array | null = null;
+  return rings.map((ring, i) => {
+    const below = rings[i - 1];
+    if (below === undefined) return ring;
+    const [dr, dy] = [ring.radius - below.radius, ring.y - below.y];
+    const swing = swings[i - 1];
+    const angle = Math.hypot(dr, dy) > 1e-6 ? Math.atan2(dr, dy) : (swing?.angle ?? 0);
+    if (out !== null && up !== null) {
+      const from = uneven[i - 1]?.below;
+      const rows = (heights[i - 1] ?? 0) / roundMm;
+      const growth = ring.radius / Math.max(below.radius, 1e-9);
+      out = carry(out, from, angle, rows, growth);
+      up = carry(up, from, angle, rows, growth);
+    }
+    if (swing) {
+      const turn = angle - swing.angle;
+      const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+      const own = {
+        out: swing.out.map((value, j) => value * cos + (swing.up[j] ?? 0) * sin),
+        up: swing.up.map((value, j) => value * cos - (swing.out[j] ?? 0) * sin),
+      };
+      out = out === null ? own.out : sum(out, own.out);
+      up = up === null ? own.up : sum(up, own.up);
+    }
+    if (out === null || up === null) return ring;
+    // 中心を越えて、反対の側へ出ないようにする
+    const lobes = lobesOf(
+      out.map((value) => Math.max(value, -0.9 * ring.radius)),
+      up,
+    );
+    const seen = Math.max(...lobes.out.map(Math.abs), -lobes.low, lobes.high);
+    if (seen < LOBE.least_seen * roundMm) {
+      out = null;
+      up = null;
+      return ring;
+    }
+    return { ...ring, lobes };
+  });
+};
+
 type Solving = {
   y: number;
   radius: number;
@@ -103,9 +310,11 @@ type Solving = {
 export const solveRings = (
   { start, stuffing }: Pick<Part, 'start' | 'stuffing'>,
   rounds: readonly RoundSize[],
-  { stitchMm }: Gauge,
+  { stitchMm, roundMm }: Gauge,
   /** 鎖を輪にした穴の半径。なければ 0 */
   opening = 0,
+  /** 段ごとの、高さと増減のむら。どの段にもなければ省く */
+  uneven?: readonly (Uneven | null)[],
 ): Ring[] => {
   const perimeter = (count: number) => count * stitchMm;
   const chain = start.type === 'chain' ? perimeter(start.count) : 0;
@@ -122,17 +331,19 @@ export const solveRings = (
     return { straight, natural: chain > 0 ? Math.max(natural, thin) : natural, length: height };
   });
 
+  // わに編み入れる目が多いときは、真ん中に穴が開く
+  const inner = sized[0];
+  const gap = inner === undefined || chain > 0 ? 0 : inner.natural - inner.length;
+  const hole = opening > 0 ? opening : Math.max(0, gap);
+  const swings = uneven && swingRounds(sized, uneven, hole, roundMm);
+
   const naturals = smooth(sized.map(({ natural }) => natural));
   const targets = sized.map((size, i) => ({ ...size, natural: naturals[i] ?? size.natural }));
 
-  // わに編み入れる目が多いときは、真ん中に穴が開く
-  const first = targets[0];
-  const gap = first === undefined || chain > 0 ? 0 : first.natural - first.length;
-  const hole = opening > 0 ? opening : Math.max(0, gap);
   const points: Solving[] = [{ y: 0, radius: hole, natural: hole, length: 0 }];
   let below = { y: 0, radius: hole };
   for (const { natural, length } of targets) {
-    const radius = Math.min(Math.max(natural, below.radius - length, 0), below.radius + length);
+    const radius = reachable(natural, length, below.radius);
     const slope = Math.min(1, Math.abs(radius - below.radius) / (length * GIVE));
     below = { y: below.y + length * Math.sqrt(1 - slope * slope), radius };
     points.push({ ...below, natural, length });
@@ -141,11 +352,19 @@ export const solveRings = (
 
   const base = points[0]?.y ?? 0;
   const straights = [Math.min(chain, targets[0]?.straight ?? 0), ...targets.map((t) => t.straight)];
-  return points.map(({ y, radius }, i) => ({
+  const rings = points.map(({ y, radius }, i) => ({
     y: y - base,
     radius,
     straight: straights[i] ?? 0,
   }));
+  if (!uneven || !swings) return rings;
+  return addLobes(
+    rings,
+    swings,
+    uneven,
+    rounds.map(({ height }) => height),
+    roundMm,
+  );
 };
 
 /**

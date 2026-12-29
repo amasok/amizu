@@ -28,6 +28,7 @@ import {
 } from 'three';
 import { accessoryGeometry, colorOf, inkOf, partColor, SHINY } from './accessories.ts';
 import {
+  finestOf,
   FORMS,
   glyphGeometry,
   type Paint,
@@ -151,7 +152,7 @@ export function buildModel(pattern: Pattern, assembly: Assembly): Model {
     const shape = shapes[piece.shape];
     return sum + (shape?.form === 'sheet' ? 2 * shape.rows.length : (shape?.rings.length ?? 0));
   }, 0);
-  const around = Math.min(Math.max(Math.floor(TRIANGLES / 2 / Math.max(strips, 1)), 8), 48);
+  const around = Math.max(Math.floor(TRIANGLES / 2 / Math.max(strips, 1)), 8);
 
   const poses = pieces.map(({ position, quaternion }) => poseOf(position, quaternion));
 
@@ -184,7 +185,7 @@ export function buildModel(pattern: Pattern, assembly: Assembly): Model {
     const surface = (offset: number, material: Material, skip?: ReadonlySet<number>) => {
       const geometry = surfaceGeometry(shape, {
         offset,
-        around,
+        around: Math.min(around, finestOf(shape)),
         seam: seamOf(part),
         paint,
         ...(skip && { skip }),

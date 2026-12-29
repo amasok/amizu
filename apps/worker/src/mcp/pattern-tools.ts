@@ -308,6 +308,24 @@ function draftOf(
 /** 絵を描く計算は同じ所を何度も回るので、V8 が速い形に直すまで、くり返しておく */
 const WARM_DRAWINGS = 10;
 
+/** 見本の部品に、山のある段を足したもの。輪郭を場所ごとに変える計算も通しておく */
+const withHills = (pattern: Pattern): Pattern => ({
+  ...pattern,
+  parts: pattern.parts.map((part) => ({
+    ...part,
+    rounds: [
+      ...part.rounds,
+      {
+        yarn: part.rounds[0]?.yarn ?? '',
+        ops: [
+          { repeat: 6, ops: [{ st: 'sl', n: 1 }, { same: [{ st: 'dc', n: 4 }] }] },
+          { st: 'sc', n: 6 },
+        ],
+      },
+    ],
+  })),
+});
+
 /**
  * 小さい見本を計算して、V8 にコードを読み込ませておく。起動した直後の要求は、コードの読み込みだけで
  * 数 ms かかる。起動の時間は、要求の CPU 時間 (1 回 10 ms) とは別に数えられる (1 秒まで)
@@ -319,9 +337,13 @@ export function warmUp(): void {
     { action: 'set_gauge', gauge },
   ]);
   const draft = draftOf(null, changes);
-  for (let i = 0; draft.ok && i < WARM_DRAWINGS; i += 1) {
-    const picture = drawPattern(draft.pattern);
-    if (picture) encodePng(picture);
+  if (draft.ok) {
+    const uneven = withHills(draft.pattern);
+    for (let i = 0; i < WARM_DRAWINGS; i += 1) {
+      const picture = drawPattern(draft.pattern);
+      if (picture) encodePng(picture);
+      drawPattern(uneven);
+    }
   }
   generateRounds({ shape: 'ellipsoid', diameter: 80, height: 100, gauge, yarn: 'A' });
 }
