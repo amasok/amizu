@@ -2,6 +2,7 @@ import {
   type AddChallenge,
   addChallengeSchema,
   type AddPasskey,
+  type ChangeMarks,
   type CreatedToken,
   createdTokenSchema,
   type CreateToken,
@@ -587,5 +588,11 @@ export const changePhoto = async (
   id: string,
   details: PhotoDetails,
 ): Promise<Photo> => photoSchema.parse(await request('PATCH', photoAt(workId, id), details));
+export const changeMarks = async (
+  workId: string,
+  id: string,
+  changes: ChangeMarks,
+): Promise<Photo> =>
+  photoSchema.parse(await request('PATCH', `${photoAt(workId, id)}/marks`, changes));
 export const removePhoto = (workId: string, id: string): Promise<void> =>
   remove(photoAt(workId, id));

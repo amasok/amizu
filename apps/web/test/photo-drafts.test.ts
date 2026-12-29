@@ -13,7 +13,7 @@ const added = (id: string, changed: Partial<PhotoDraft> = {}): PhotoDraft => ({
   fileName: `${id}.jpg`,
   ...changed,
 });
-const [saved] = draftsOf([{ id: 'saved', view: 'side', note: 'メモ' }]).photos;
+const [saved] = draftsOf([{ id: 'saved', view: 'side', note: 'メモ', marks: {} }]).photos;
 if (!saved) throw new Error('写真がない');
 
 /** 決めた操作だけが失敗する API。呼ばれた順に記録する */
@@ -29,7 +29,7 @@ function server(failing: Record<string, ApiError> = {}) {
     api: {
       add: async ({ id, view }: Pick<Photo, 'id' | 'view'>): Promise<Photo> => {
         await call(`add ${id}`);
-        return { id, view, note: '' };
+        return { id, view, note: '', marks: {} };
       },
       change: (id: string, { view, note }: Pick<Photo, 'view' | 'note'>) =>
         call(`change ${id} ${view} ${note}`),
@@ -111,7 +111,7 @@ describe('写真を送る', () => {
 
   it('届いていた写真の方向が違えば、直す', async () => {
     const { api, calls } = server();
-    const add = () => Promise.resolve<Photo>({ id: 'a', view: 'front', note: '' });
+    const add = () => Promise.resolve<Photo>({ id: 'a', view: 'front', note: '', marks: {} });
     const photos = [added('a', { view: 'back' })];
     await savePhotos({ photos, removed: [] }, { ...api, add }, quiet);
     expect(calls).toEqual(['change a back ']);

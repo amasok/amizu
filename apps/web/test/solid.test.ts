@@ -380,6 +380,7 @@ describe('立体のまわりの文', () => {
       id: String(i),
       view,
       note: '',
+      marks: {},
     }));
     const sorted = sortPhotos(photos);
     expect(photoNames(sorted)).toEqual(['正面', '側面 1', '側面 2', 'その他']);
