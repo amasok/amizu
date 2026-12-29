@@ -41,6 +41,7 @@ describe('悪意のある本文', () => {
     ['constructor', '{"constructor":null}'],
     ['JSON のパスのような名前', '{"$.size":null}'],
     ['size を消す', '{"size":null}'],
+    ['印に混ぜた、画素数を消す指示', '{"top":{"x":0,"y":0},"size":null}'],
     ['片方の位置だけ', '{"top":{"x":0.5}}'],
     ['壊れた JSON', '{"top":'],
     ['文字列', '"top"'],
