@@ -2,6 +2,9 @@ import {
   assemblePattern,
   countPieces,
   countPlaced,
+  meanRadius,
+  type Part,
+  type PartShape,
   type Pattern,
   shapePart,
   type Size,
@@ -132,6 +135,91 @@ export function movedPlacements(before: Pattern | null, after: Pattern): string[
       `部品 ${id} の段が ${String(count)} から ${String(rounds.length)} に変わりました。付けている ${attached.join('・')} の placements の round は自動では動かないので、位置を確かめてください`,
     ];
   });
+}
+
+type Tube = PartShape & { form: 'tube' };
+
+const RIM = {
+  /** 縁が開いているとみなす太さ。部品のいちばん太い所に対する割合 */
+  open: 0.6,
+  /** 縁どうしを合わせるとみなす太さの違い (細いほう ÷ 太いほう) */
+  alike: 0.7,
+  /** 底かふたとみなす、幅に対する高さ (編み地の厚みを除く) の上限。深いカップは、底で相手の口をふさぐこともあるので数えない */
+  cover: 1 / 3,
+  /** これより平らな相手は、縁が裾なのか、重ねた飾りなのか決められない */
+  plate: 1 / 4,
+} as const;
+
+/** 編み終わりか編み始めの縁の太さ。開いていなければ null */
+function openRim({ rings }: Tube, end: 'start' | 'finish'): number | null {
+  const [edge] = end === 'start' ? rings : rings.slice(-1);
+  const radius = edge === undefined ? 0 : meanRadius(edge);
+  return radius > 0 && radius >= RIM.open * Math.max(...rings.map(meanRadius)) ? radius : null;
+}
+const isAlike = (a: number, b: number) => Math.min(a, b) >= RIM.alike * Math.max(a, b);
+
+/**
+ * 底かふたのように平らな部品を、相手の開いた縁に、閉じた編み始めの側で付けたときの注意。真ん中が縁に付き、
+ * 部品の縁が外を向く。閉じた面に付けたカップなど、わざとそう付ける形と見分けられないときは出さない
+ */
+export function outwardCovers(pattern: Pattern): string[] {
+  const { parts } = pattern;
+  const found = parts.flatMap((part) =>
+    // 輪に編んだ部品の編み始めは、鎖を輪にしたときのほかは閉じている
+    part.mode === 'flat' || part.start.type === 'chain-ring'
+      ? []
+      : part.placements.flatMap((placement) => {
+          const parent = parts.find(({ id }) => id === placement.to);
+          const end = parent && openEndAt(parent, placement.round);
+          return placement.attach === 'start' && placement.tilt === 0 && end
+            ? [{ part, parent, end, round: placement.round }]
+            : [];
+        }),
+  );
+  if (found.length === 0 || !isSmall(pattern, countPieces(parts))) return [];
+
+  const shapes = new Map<string, Tube | null>();
+  const tubeOf = ({ id }: Part): Tube | null => {
+    const known = shapes.get(id);
+    if (known !== undefined) return known;
+    const shape = shapePart(pattern, id, { stitches: false });
+    const tube = shape?.form === 'tube' ? shape : null;
+    shapes.set(id, tube);
+    return tube;
+  };
+  /** 縁に、同じくらいの太さのほかの部品も付いているか。もうふさいであるなら、重ねた飾りかもしれない */
+  const isShared = (to: Part, round: number, rim: number, self: Part) =>
+    parts.some((other) => {
+      if (other === self) return false;
+      if (!other.placements.some((one) => one.to === to.id && one.round === round)) return false;
+      const shape = tubeOf(other);
+      return shape !== null && isAlike(Math.max(...shape.rings.map(meanRadius)), rim);
+    });
+
+  return found.flatMap(({ part, parent, end, round }) => {
+    const [cover, body] = [tubeOf(part), tubeOf(parent)];
+    if (cover === null || body === null) return [];
+    const [own, rim] = [openRim(cover, 'finish'), openRim(body, end)];
+    if (own === null || rim === null || !isAlike(own, rim)) return [];
+    if (cover.size.height - cover.thickness > RIM.cover * cover.size.width) return [];
+    if (body.size.height <= RIM.plate * body.size.width) return [];
+    if (part.placements.filter((one) => one.to === parent.id && one.round === round).length > 1) {
+      return [];
+    }
+    if (isShared(parent, round, rim, part) || isShared(part, part.rounds.length, own, part)) {
+      return [];
+    }
+    return [
+      `部品 ${part.id} は、${parent.id} の開いた縁 (${String(round)} 段目) に、閉じた編み始めの側 ("attach": "start") で付いているので、${part.id} の縁が外を向きます。口をふさぐ底やふたなら、この attach を消して、編み終わりの縁どうしを合わせてください`,
+    ];
+  });
+}
+
+/** `round` が端の段なら、その端。わと鎖から編んだ編み始めは、閉じているので数えない */
+function openEndAt({ mode, rounds, start }: Part, round: number): 'start' | 'finish' | null {
+  if (mode === 'flat') return null;
+  if (round === rounds.length) return 'finish';
+  return round === 1 && start.type === 'chain-ring' ? 'start' : null;
 }
 
 const isSame = (a: readonly number[], b: readonly number[]) =>

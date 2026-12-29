@@ -15,7 +15,7 @@ import { signPictureUrl } from '../photos/signed-url.ts';
 import { applyChanges, type Change, changeSchema, MAX_CHANGES } from './changes.ts';
 import { EXAMPLE, PATTERN_GUIDE } from './guide.ts';
 import { failed, json, NOT_FOUND, problem, STRICT } from './results.ts';
-import { canDraw, changedParts, movedPlacements, summarize } from './summary.ts';
+import { canDraw, changedParts, movedPlacements, outwardCovers, summarize } from './summary.ts';
 import { defineTool, type Tool, type ToolContext } from './tool.ts';
 
 /**
@@ -248,7 +248,12 @@ async function editPattern(
       status,
       version,
       ...picture,
-      ...(picture.picture !== null && { next: COMPARE }),
+      next: picture.picture === null ? CHECK_PARTS : `${CHECK_PARTS}。${COMPARE}`,
+      // 名前は利用者も書く文字列なので、next の文には混ぜない
+      written: {
+        parts: pattern.parts.map(({ name }) => name),
+        accessories: pattern.accessories.map(({ name }) => name),
+      },
       calculated,
       warnings,
     });
@@ -301,7 +306,7 @@ function draftOf(
     ok: true,
     pattern,
     calculated: summarize(pattern, changedParts(before, pattern)),
-    warnings: movedPlacements(before, pattern),
+    warnings: [...movedPlacements(before, pattern), ...outwardCovers(pattern)],
   };
 }
 
@@ -355,8 +360,10 @@ export function warmUp(): void {
   generateRounds({ shape: 'ellipsoid', diameter: 80, height: 100, gauge, yarn: 'A' });
 }
 
+const CHECK_PARTS =
+  'written (この版にある部品と付属品の名前) を、写真とメモから作った一覧と 1 つずつ照らす。写真かメモにあって、ここにないものがあれば足す';
 const COMPARE =
-  'picture を開き、写真と同じ向きどうしで、書き出した項目を 1 つずつ比べる。違えば直して次の版を書く (3 回まで)。開けなければ、寸法だけで確かめたと利用者に伝える';
+  '次に picture を開き、写真と同じ向きどうしで、書き出した項目を 1 つずつ比べる。違えば直して次の版を書く (3 回まで)。開けなければ、寸法だけで確かめたと利用者に伝える';
 const TOO_LARGE_TO_DRAW =
   '段・部品・付属品が多いので、3D の絵は描けません。寸法だけで確かめたと、利用者に伝えてください';
 const NO_PICTURE = '3D の絵の URL を作れません。寸法だけで確かめたと、利用者に伝えてください';

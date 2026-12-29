@@ -626,3 +626,26 @@ it('段の数が変わっても、付ける段を同じ書き込みで直した�
   const added = { action: 'add_accessory', value: { ...eye, id: 'extra' } };
   expect((await tried(added))[0]).not.toContain('extra');
 });
+
+it('底を裏返しに付けると、試し計算でも保存でも警告し、attach を消すと出さない', async () => {
+  const round = (...ops: object[]) => ({ yarn: 'A', ops });
+  const flat = [sc(6), round({ repeat: 6, ops: [{ st: 'inc' }] })];
+  const tube = [...flat, ...Array.from({ length: 6 }, () => sc(12))];
+  const part = (id: string, rounds: object[], more: object) => ({
+    ...EXAMPLE.parts[0],
+    id,
+    rounds,
+    ...more,
+  });
+  const placement = { to: 'tube', round: tube.length, angle: 0 };
+  const sole = (more: object) => part('sole', flat, { placements: [{ ...placement, ...more }] });
+  const parts = [part('tube', tube, { top: 'start' }), sole({ attach: 'start' })];
+  const changes = [{ action: 'set_pattern', pattern: { ...EXAMPLE, parts, accessories: [] } }];
+  for (const dryRun of [true, false]) {
+    const { warnings } = (await edit(0, changes, { dryRun })) as Edited;
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('sole');
+  }
+  const fixed = await edit(1, [{ action: 'replace_part', value: sole({}) }]);
+  expect(fixed).toMatchObject({ saved: true, warnings: [] });
+});
