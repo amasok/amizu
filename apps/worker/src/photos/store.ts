@@ -1,15 +1,24 @@
-import { type Photo, type PhotoDetails, PHOTO_LIMITS, type PhotoView } from '@amizu/contract';
+import {
+  type ChangeMarks,
+  type Photo,
+  type PhotoDetails,
+  PHOTO_LIMITS,
+  type PhotoView,
+} from '@amizu/contract';
 import { and, asc, count, eq, exists, isNull, lte, or, sql } from 'drizzle-orm';
 import { drizzle, type DrizzleD1Database } from 'drizzle-orm/d1';
 import { COUNTING, type TakeRows } from '../db/daily-usage.ts';
 import { photos, photoStorage, works } from '../db/schema.ts';
 import { done, type Refusal, refuse, type Result } from '../works/result.ts';
 import { visibleTo } from '../works/visible.ts';
+import { jpegSize } from './clean-jpeg.ts';
 
 /** 送り始めてから、この時間 (ミリ秒) が過ぎても終わらなければ、途中で止まったとみなす */
 const UPLOAD_TIME = 10 * 60 * 1000;
 /** 一度に片付ける写真。D1 の 1 文の変数は 100 個まで */
 const DISCARD_AT_ONCE = 20;
+/** 写真の大きさを読むのに要る、JPEG の頭 (バイト)。大きさは、色の情報 (ICC プロファイル) の後ろにある */
+const JPEG_HEAD = 64 * 1024;
 
 /** D1 に書く行の数。apps/worker/test/daily-limit.test.ts で測る */
 const ROWS = {
@@ -17,7 +26,7 @@ const ROWS = {
   reserve: 3,
   /** 行を消す (行・合計)。索引から外す分は数えられない */
   discard: 2,
-  /** 方向とメモを直す */
+  /** 方向とメモか、印を直す */
   describe: 1,
 } as const;
 /** 外した印を付ける (行・索引)。作品を消すときも、写真 1 枚ごとに書く */
@@ -25,7 +34,7 @@ export const ROWS_TO_MARK = 2;
 
 type Row = typeof photos.$inferSelect;
 
-const FIELDS = { id: photos.id, view: photos.view, note: photos.note };
+const FIELDS = { id: photos.id, view: photos.view, note: photos.note, marks: photos.marks };
 const KEY = { workId: photos.workId, id: photos.id, createdAt: photos.createdAt };
 const stored = isNull(photos.discardAfter);
 /** 時刻も入れる。同じ ID で作り直された写真を、前の写真の片付けが消さないようにするため */
@@ -94,6 +103,14 @@ export function photoStore(
     return rows[0];
   }
 
+  async function findKey(workId: string, id: string) {
+    const rows = await db
+      .select(KEY)
+      .from(photos)
+      .where(and(at(workId, id), stored, inVisibleWork));
+    return rows[0];
+  }
+
   /** 足せない理由。足せるなら null */
   async function refusalToAdd(workId: string, id: string, bytes: number): Promise<Refusal | null> {
     const [work] = await db
@@ -113,7 +130,7 @@ export function photoStore(
   }
 
   /** 枚数と合計を 1 文の中で確かめて、行を作る。同時に来ても上限を超えない */
-  async function reserve(row: Required<typeof photos.$inferInsert>): Promise<boolean> {
+  async function reserve(row: Omit<Row, 'marks'>): Promise<boolean> {
     const written = await db.all(sql`
       INSERT INTO photos (work_id, id, view, note, bytes, created_at, discard_after)
       SELECT ${works.id}, ${row.id}, ${row.view}, ${row.note}, ${row.bytes}, ${row.createdAt},
@@ -159,12 +176,11 @@ export function photoStore(
     discardDue,
 
     async body(workId: string, id: string): Promise<R2ObjectBody | null> {
-      const [row] = await db
-        .select(KEY)
-        .from(photos)
-        .where(and(at(workId, id), stored, inVisibleWork));
+      const row = await findKey(workId, id);
       return row ? bucket.get(keyOf(row)) : null;
     },
+
+    find,
 
     /**
      * 行を作って合計を増やしてから、R2 に書く。途中で止まると、行は `discardAfter` を過ぎるまで残る。
@@ -221,6 +237,22 @@ export function photoStore(
       const [photo] = await db
         .update(photos)
         .set(details)
+        .where(and(at(workId, id), stored, inVisibleWork))
+        .returning(FIELDS);
+      return photo ? done(photo) : refuse('not_found');
+    },
+
+    /** 書いた種類の印だけを、1 文の中で差し替える。同時に別の種類を直しても、互いに消さない */
+    async mark(workId: string, id: string, changes: ChangeMarks): Promise<Result<Photo>> {
+      const row = await findKey(workId, id);
+      if (!row) return refuse('not_found');
+      const jpeg = await bucket.get(keyOf(row), { range: { offset: 0, length: JPEG_HEAD } });
+      const size = jpeg && jpegSize(await jpeg.bytes());
+      if (!(await takeRows(COUNTING + ROWS.describe))) return refuse('daily_limit');
+      const patch = JSON.stringify({ ...changes, ...(size && { size }) });
+      const [photo] = await db
+        .update(photos)
+        .set({ marks: sql`json_patch(${photos.marks}, ${patch})` })
         .where(and(at(workId, id), stored, inVisibleWork))
         .returning(FIELDS);
       return photo ? done(photo) : refuse('not_found');

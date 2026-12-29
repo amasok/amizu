@@ -1,5 +1,6 @@
 import type {
   Device,
+  PhotoMarks,
   PhotoView,
   Scope,
   SourceKind,
@@ -54,6 +55,7 @@ export const photos = sqliteTable(
     bytes: integer().notNull(),
     createdAt: integer('created_at').notNull(),
     discardAfter: integer('discard_after'),
+    marks: text({ mode: 'json' }).$type<PhotoMarks>().notNull(),
   },
   (table) => [primaryKey({ columns: [table.workId, table.id] })],
 );
