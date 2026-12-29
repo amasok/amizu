@@ -8,6 +8,7 @@ export {
   type PlacedPart,
 } from './assemble.ts';
 export {
+  ringFacing,
   ringPoint,
   rowPoint,
   seamOf,
@@ -17,5 +18,6 @@ export {
   type Size,
   type StitchSet,
 } from './part.ts';
+export { type Lobes } from './uneven.ts';
 export { STITCH_HEIGHTS, type Ring } from './profile.ts';
 export type { Quaternion, Vec3 } from './vector.ts';

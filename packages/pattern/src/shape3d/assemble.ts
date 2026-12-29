@@ -1,7 +1,7 @@
 import { countPieces, countPlaced } from '../placements.ts';
 import type { Accessory, Part, Pattern, Placement } from '../schema.ts';
 import { roundSize } from './profile.ts';
-import { extent, shapePart, type PartShape, type Size } from './part.ts';
+import { extent, ringPoint, shapePart, type PartShape, type Size } from './part.ts';
 import { contactAt, contains, levelFrom, meanRadius, type End } from './surface.ts';
 import {
   add,
@@ -242,8 +242,13 @@ const joinSide = (
     const { basis, side } = facing(outward, attach);
     const rim: Vec3[] = [];
     if (child.form === 'tube' && sewn.ring !== null) {
-      const { radius, straight } = sewn.ring;
+      const { radius, straight, lobes } = sewn.ring;
       for (let i = 0; i < RIM_SAMPLES; i += 1) {
+        if (lobes) {
+          const { x, y, z } = ringPoint(sewn.ring, i / RIM_SAMPLES);
+          rim.push([x, y - sewn.ring.y, z]);
+          continue;
+        }
         const angle = (2 * Math.PI * i) / RIM_SAMPLES;
         const x = Math.cos(angle);
         rim.push([radius * x + (Math.sign(x) * straight) / 2, 0, radius * Math.sin(angle)]);
@@ -277,9 +282,10 @@ const joinSide = (
     if (child.form !== 'tube') return true;
     // 相手に近い側
     const near = perpendicular(scale(normal, -1), basis.y, basis.x);
-    return child.rings.every(({ y, radius, straight }) => {
+    return child.rings.every(({ y, radius, straight, lobes }) => {
       if (attach === 'start' ? y < height / 2 : y > height / 2) return true;
-      const reach = radius + (Math.abs(dot(near, basis.x)) * straight) / 2;
+      const reach =
+        radius + Math.max(0, lobes?.most ?? 0) + (Math.abs(dot(near, basis.x)) * straight) / 2;
       const point = add(add(position, scale(basis.y, y)), scale(near, reach));
       return !contains(parent, toLocal(from, subtract(point, frame.position)));
     });

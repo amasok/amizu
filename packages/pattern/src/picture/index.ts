@@ -2,7 +2,7 @@ import type { Accessory, Pattern } from '../schema.ts';
 import { assemblePattern, type Assembly } from '../shape3d/assemble.ts';
 import { dot, radians, type Vec3 } from '../shape3d/vector.ts';
 import { write } from './label.ts';
-import { accessoryMesh, openEnds, partMesh } from './mesh.ts';
+import { accessoryMesh, finenessOf, openEnds, partMesh } from './mesh.ts';
 import { type Camera, createPainter, grooveOf, type Paper, place, type Placed } from './raster.ts';
 
 /** 色の番号で描いた絵 */
@@ -106,7 +106,7 @@ const placeAll = (
     const part = pattern.parts[i];
     if (part === undefined) return 0;
     const { start, finish } = openEnds(part, shape);
-    return part.rounds.length * (start || finish ? 2 : 1);
+    return part.rounds.length * (start || finish ? 2 : 1) * finenessOf(shape);
   });
   const total = pieces.reduce((sum, { shape }) => sum + (bands[shape] ?? 0), 0);
   const around = EFFORT.around.find((sides) => sides * total <= EFFORT.faces) ?? 8;
@@ -114,7 +114,15 @@ const placeAll = (
 
   const meshes = shapes.map((shape, i) => {
     const part = pattern.parts[i];
-    return part && partMesh(part, shape, { around, stride }, (id) => yarns.get(id) ?? 0);
+    return (
+      part &&
+      partMesh(
+        part,
+        shape,
+        { around: around * finenessOf(shape), stride },
+        (id) => yarns.get(id) ?? 0,
+      )
+    );
   });
   const placedPieces = pieces.flatMap(({ shape, position, quaternion }) => {
     const mesh = meshes[shape];
