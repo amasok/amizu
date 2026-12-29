@@ -1,4 +1,12 @@
-import { type Mark, type PartShape, ringPoint, rowPoint, STITCH_HEIGHTS } from '@amizu/pattern';
+import {
+  type Mark,
+  type PartShape,
+  type Ring,
+  ringFacing,
+  ringPoint,
+  rowPoint,
+  STITCH_HEIGHTS,
+} from '@amizu/pattern';
 import { BufferGeometry, Float32BufferAttribute, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -333,6 +341,13 @@ export function glyphGeometry({ mark, size }: Glyph): BufferGeometry {
 /** 形の面に塗る色。`round` は 1 から、`place` は編み始めからの割合 (0 以上 1 未満) */
 export type Paint = (round: number, place: number) => readonly [number, number, number];
 
+/** 部品の輪を、細かく分けたときに何枚にするか。山のある部品は、輪郭の点と同じ数まで分ける */
+export function finestOf(shape: PartShape): number {
+  const isUneven = (ring: Ring) => ring.lobes !== undefined;
+  const lobes = shape.form === 'tube' ? shape.rings.find(isUneven)?.lobes : undefined;
+  return Math.max(48, lobes?.out.length ?? 0);
+}
+
 interface SurfaceOptions {
   /** 編み地の外側の面から、外へ何 mm 動かすか */
   offset: number;
@@ -387,7 +402,19 @@ export function surfaceGeometry(shape: PartShape, options: SurfaceOptions): Buff
         const u = j / around;
         const color = paint(i + 1, (u - seam + 1) % 1);
         for (const [ring, at] of [[below, i] as const, [above, i + 1] as const]) {
-          const { x, z, out } = ringPoint(ring, u);
+          const { x, y, z, out } = ringPoint(ring, u);
+          const [before, after] = [rings[at - 1] ?? ring, rings[at + 1] ?? ring];
+          if (ring.lobes ?? before.lobes ?? after.lobes) {
+            // 山や張り出しの近くは、場所ごとに面の向きが違う
+            const normal = ringFacing(before, after, u).out;
+            const inward = Math.max(offset, -0.9 * ring.radius);
+            put(
+              [x + normal[0] * inward, y + normal[1] * inward, z + normal[2] * inward],
+              normal,
+              color,
+            );
+            continue;
+          }
           const [dr = 0, dy = 1] = slopeAt(at);
           const normal: P3 = [out[0] * dy, -dr, out[2] * dy];
           // 内側へ動かしても、反対の側へ突き抜けないようにする

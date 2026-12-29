@@ -1,5 +1,5 @@
 import type { Photo } from '@amizu/contract';
-import { assemblePattern, type Pattern, parsePattern, shapePart } from '@amizu/pattern';
+import { assemblePattern, type Pattern, parsePattern, ringPoint, shapePart } from '@amizu/pattern';
 import {
   type BufferGeometry,
   DoubleSide,
@@ -10,6 +10,7 @@ import {
 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { bear, motif } from '../../../packages/pattern/test/samples.ts';
+import { surfaceGeometry } from '../src/solid/geometry.ts';
 import {
   calculatedText,
   jointsOf,
@@ -247,6 +248,67 @@ describe('立体の中身', () => {
     expect(marksIn([head])).toEqual(['sc', 'inc', 'dec']);
     const flower = shapePart(MOTIF, 'flower');
     expect(flower && marksIn([flower])).toEqual(['ch', 'sc', 'dc']);
+  });
+
+  it('山のある段の面は、絵と寸法に使う輪郭と重なる。目と記号も、その上に並ぶ', () => {
+    const hill = [
+      { st: 'sl', n: 1 },
+      {
+        same: [
+          { st: 'dc', n: 1 },
+          { st: 'tr', n: 2 },
+          { st: 'dc', n: 1 },
+        ],
+      },
+    ];
+    const pattern = read({
+      ...motif,
+      parts: [
+        {
+          ...motif.parts[0],
+          start: { type: 'ring' },
+          rounds: [
+            { yarn: 'A', ops: [{ st: 'sc', n: 8 }] },
+            { yarn: 'A', ops: [{ st: 'sc', n: 8 }] },
+            { yarn: 'A', ops: [{ repeat: 4, ops: hill }] },
+          ],
+        },
+      ],
+    });
+    const shape = shapePart(pattern, 'flower');
+    if (shape?.form !== 'tube' || !shape.stitches) throw new Error('輪に編む部品ではない');
+    const edge = shape.rings.at(-1);
+    if (edge === undefined) throw new Error('輪がない');
+    expect(edge.lobes).toBeDefined();
+    const around = 48;
+    const geometry = surfaceGeometry(shape, {
+      offset: 0,
+      around,
+      seam: 0.75,
+      paint: () => [1, 1, 1],
+    });
+    const points = geometry.getAttribute('position');
+    const normals = geometry.getAttribute('normal');
+    const last = points.count - 2 * (around + 1);
+    const aways: number[] = [];
+    for (let j = 0; j <= around; j += 1) {
+      const at = last + 2 * j + 1;
+      const { x, y, z } = ringPoint(edge, j / around);
+      expect(points.getX(at)).toBeCloseTo(x, 3);
+      expect(points.getY(at)).toBeCloseTo(y, 3);
+      expect(points.getZ(at)).toBeCloseTo(z, 3);
+      const normal = [normals.getX(at), normals.getY(at), normals.getZ(at)];
+      expect(Math.hypot(...normal)).toBeCloseTo(1, 3);
+      aways.push(Math.hypot(x, z));
+    }
+    expect(Math.max(...aways) - Math.min(...aways)).toBeGreaterThan(5);
+    // 縁より外へ離れた記号はない
+    for (const { positions } of glyphsOf(pattern, shape)) {
+      for (let i = 0; i < positions.length; i += 3) {
+        const [x = 0, , z = 0] = positions.slice(i, i + 3);
+        expect(Math.hypot(x, z)).toBeLessThan(Math.max(...aways));
+      }
+    }
   });
 
   it('段と個数が多くても、面の数と、隠れた印を調べる手間を抑える', () => {

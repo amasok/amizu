@@ -1,5 +1,5 @@
 import type { Accessory, Op, Part } from '../schema.ts';
-import { ringPoint, rowPoint, seamOf, type PartShape } from '../shape3d/part.ts';
+import { ringFacing, ringPoint, rowPoint, seamOf, type PartShape } from '../shape3d/part.ts';
 import type { Ring } from '../shape3d/profile.ts';
 
 /**
@@ -30,9 +30,26 @@ export const FACE = {
 const OPEN = 0.3;
 
 /** 輪郭の 1 点。`out` は面の外の向きの横の成分、`up` は縦の成分。`inset` だけ内側へ寄せる */
-type Station = { ring: Ring; inset: number; out: number; up: number };
+type Station = {
+  ring: Ring;
+  inset: number;
+  out: number;
+  up: number;
+  /** 場所ごとに向きが違う輪だけが持つ、前後の輪。`side` が -1 なら、編み地の内側の面 */
+  between?: { before: Ring; after: Ring; side: 1 | -1 };
+};
 /** `rounds` は、帯ごとの段の番号 (0 から)。端をふさぐ帯は、隣の段 */
 type Built = { mesh: Mesh; rounds: number[] };
+
+/**
+ * 山や張り出しのある部品で、輪を何倍に細かく分けるか。輪郭の点の半分か同じだけを使い、
+ * 山の先が、分ける点の間に落ちないようにする
+ */
+export const finenessOf = (shape: PartShape): number => {
+  if (shape.form === 'sheet') return 1;
+  const lobes = shape.rings.find((ring) => ring.lobes)?.lobes;
+  return lobes === undefined ? 1 : lobes.out.length / 24;
+};
 
 /** 見える口があれば、編み地の内側の面も描く */
 export const openEnds = (
@@ -107,7 +124,9 @@ const tubeMesh = (
     const [dr, dy] = [after.radius - before.radius, after.y - before.y];
     const length = Math.sqrt(dr * dr + dy * dy);
     const [out, up] = length > 1e-6 ? [dy / length, -dr / length] : [1, 0];
-    return [{ ring, inset: 0, out, up }];
+    const isUneven = ring.lobes ?? before.lobes ?? after.lobes;
+    const between = { before, after, side: 1 as const };
+    return [{ ring, inset: 0, out, up, ...(isUneven && { between }) }];
   });
   const last = outer.length - 1;
 
@@ -127,6 +146,7 @@ const tubeMesh = (
       inset: thickness,
       out: -station.out,
       up: -station.up,
+      ...(station.between && { between: { ...station.between, side: -1 as const } }),
     }));
     stations.push(...inner.toReversed());
     kinds.push(FACE.smooth, ...rounds.map(() => FACE.inside));
@@ -148,7 +168,24 @@ const tubeMesh = (
   const mesh = emptyMesh(stations.length, around);
   mesh.kinds.set(kinds);
   let at = 0;
-  for (const { ring, inset, out, up } of stations) {
+  for (const { ring, inset, out, up, between } of stations) {
+    if (between !== undefined) {
+      const { before, after, side } = between;
+      for (let j = 0; j < around; j += 1) {
+        const point = ringPoint(ring, j / around);
+        const normal = ringFacing(before, after, j / around).out;
+        // `inset` は内側の面だけにある
+        const inward = inset > 0 ? -Math.min(inset, 0.9 * ring.radius) : 0;
+        mesh.points[at] = point.x + normal[0] * inward;
+        mesh.points[at + 1] = point.y + normal[1] * inward;
+        mesh.points[at + 2] = point.z + normal[2] * inward;
+        mesh.normals[at] = normal[0] * side;
+        mesh.normals[at + 1] = normal[1] * side;
+        mesh.normals[at + 2] = normal[2] * side;
+        at += 3;
+      }
+      continue;
+    }
     // 内側へ動かしても、反対の側へ突き抜けないようにする
     const inward = Math.max(inset * out, -0.9 * ring.radius);
     const y = ring.y + inset * up;
