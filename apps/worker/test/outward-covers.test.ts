@@ -108,6 +108,16 @@ describe('警告しない', () => {
     quiet(bell, base({ placements: [one, { ...one, angle: 90 }] }));
   });
 
+  it('相手がその縁で、別の部品に付いている', () => {
+    const { rounds } = bell;
+    const joined = (attach: object) =>
+      part('lower', rounds, { placements: [{ to: 'bell', round: RIM, angle: 0, ...attach }] });
+    quiet(bell, joined({}), base(on('lower', RIM)));
+    // 反対の端で付いていて、口が開いたままなら警告する
+    const hanging = patternOf(bell, joined({ attach: 'start' }), base(on('lower', RIM)));
+    expect(outwardCovers(hanging)).toHaveLength(1);
+  });
+
   it('ほかの底がもうふさいでいるか、部品の縁をほかの部品がふさぐ', () => {
     const sole = part('sole', disc(5), { placements: [{ to: 'bell', round: RIM, angle: 0 }] });
     quiet(bell, sole, base());

@@ -206,6 +206,8 @@ export function outwardCovers(pattern: Pattern): string[] {
     if (part.placements.filter((one) => one.to === parent.id && one.round === round).length > 1) {
       return [];
     }
+    // 相手がその縁で、別の部品に付いている。口はもうふさがっている
+    if (parent.placements.some(({ attach = 'finish' }) => attach === end)) return [];
     if (isShared(parent, round, rim, part) || isShared(part, part.rounds.length, own, part)) {
       return [];
     }
