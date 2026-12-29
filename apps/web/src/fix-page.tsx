@@ -22,7 +22,7 @@ const TITLE = '直してほしい所';
 /** ことばで足す欄の長さ */
 const WORDS = 500;
 
-/** 写真と違う所を選んで、エージェントに頼む文を作る。通信も保存もしない */
+/** 写真と違う所を選んで、エージェントに頼む文を作る。選んだものと文は、送らず、保存もしない */
 export function FixPage({ id, number }: { id: string; number: number }) {
   const { result, retry } = useLoaded(loadWorkAndPattern, patternKey(id, number));
   if (result.state === 'ready' && result.value.loaded) {
@@ -59,7 +59,7 @@ function Ready({ work, loaded: { version, pattern } }: { work: Work; loaded: Loa
     top.current?.scrollIntoView({ block: 'start' });
   };
   const text = askText({
-    work: work.name,
+    work,
     number,
     isOld,
     hasPhotos: work.photos.length > 0,

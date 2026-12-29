@@ -27,7 +27,9 @@ const changePattern = (page: Page, change: (pattern: { parts: object[] }) => unk
     const version = (await response.json()) as { pattern: { parts: object[] } };
     await route.fulfill({ json: { ...version, pattern: change(version.pattern) } });
   });
-const END = '直したら 3D の絵を写真と見比べて、違えば直して。';
+/** 文の終わり。`work` は作品の画面のパス */
+const endOf = (work: string) =>
+  `直したら 3D の絵を写真と見比べて、違えば直して。（作品の ID: ${work.replace('/works/', '')}）`;
 
 test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 
@@ -38,7 +40,7 @@ test('見比べる → 違う所を選ぶ → 文をコピー。圏外でも使�
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.setViewportSize({ width: 360, height: 800 });
   await signIn(page, 'solid-7@example.com');
-  await openBear(page);
+  const end = endOf(await openBear(page));
   await link(page, '写真を足す').click();
   await page
     .locator('input[type=file]')
@@ -50,7 +52,7 @@ test('見比べる → 違う所を選ぶ → 文をコピー。圏外でも使�
   await fits(page);
   await link(page, '直してほしい').click();
   await expect(page.getByRole('heading', { level: 1, name: '直してほしい所' })).toBeVisible();
-  await expect(quote(page)).toHaveText(`amizu の「見本のくま」の版 2 を直して。${END}`);
+  await expect(quote(page)).toHaveText(`amizu の「見本のくま」の版 2 を直して。${end}`);
 
   // ここからは通信しない
   await context.setOffline(true);
@@ -58,7 +60,7 @@ test('見比べる → 違う所を選ぶ → 文をコピー。圏外でも使�
   await box(page, 'もっと大きく').focus();
   await page.keyboard.press('Space');
   await page.getByLabel('ことばで足す').fill('耳が少し\n外側に開いている');
-  const one = `amizu の「見本のくま」の版 2 を直して。「耳」をもっと大きく。耳が少し 外側に開いている。${END}`;
+  const one = `amizu の「見本のくま」の版 2 を直して。「耳」をもっと大きく。耳が少し 外側に開いている。${end}`;
   await expect(quote(page)).toHaveText(one);
   await button(page, '頼む文をコピー').click();
   const status = page.locator('.band [role=status]');
@@ -87,7 +89,7 @@ test('見比べる → 違う所を選ぶ → 文をコピー。圏外でも使�
     '外側',
   );
   await link(page, '直してほしい').click();
-  await expect(quote(page)).toHaveText(`amizu の「見本のくま」の版 2 を直して。${END}`);
+  await expect(quote(page)).toHaveText(`amizu の「見本のくま」の版 2 を直して。${end}`);
   await expect(page.getByLabel('ことばで足す')).toHaveValue('');
 });
 
@@ -155,7 +157,7 @@ test('部品が 40 個あって名前が長くても、はみ出さずに選べ�
     .locator('label')
     .evaluateAll((labels) => labels.map((label) => label.getBoundingClientRect().height));
   expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
-  await box(page, '花びら part-2').check();
+  await box(page, '花びら 部品の ID: part-2').check();
   await box(page, '部品 39').check();
-  await expect(quote(page)).toContainText('「花びら」（ID: part-2）と「部品 39」を直して。');
+  await expect(quote(page)).toContainText('「花びら」（部品の ID: part-2）と「部品 39」を直して。');
 });

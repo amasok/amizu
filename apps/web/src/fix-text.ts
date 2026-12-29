@@ -20,7 +20,7 @@ export type DifferenceId = Difference['id'];
 export interface Target {
   key: string;
   name: string;
-  /** 名前だけでは見分けられないときに添える ID */
+  /** 名前だけでは見分けられないときに添える、「部品の ID: ear」のような文 */
   id: string | null;
 }
 
@@ -36,19 +36,6 @@ export const NO_FIX: Fix = { targets: new Set(), differences: new Set() };
 export const isEmptyFix = ({ targets, differences }: Fix) =>
   targets.size === 0 && differences.size === 0;
 
-/** 部品と付属品。部品の名前は重なってよい */
-export function targetsOf({ parts, accessories }: Pattern): Target[] {
-  const all = [
-    ...parts.map(({ id, name }) => ({ key: `part/${id}`, id, name })),
-    ...accessories.map(({ id, name }) => ({ key: `accessory/${id}`, id, name })),
-  ];
-  const names = [WHOLE, ...all].map(({ name }) => name);
-  return all.map((one) => ({
-    ...one,
-    id: names.filter((name) => name === one.name).length > 1 ? one.id : null,
-  }));
-}
-
 /** 改行・制御文字・文字の向きを変える文字を除き、1 行にする */
 const oneLine = (text: string) =>
   withoutInvisible(text)
@@ -58,12 +45,34 @@ const oneLine = (text: string) =>
 
 /** 人やエージェントが付けた名前。中のかぎかっこで、文の続きに見えないようにする */
 const quoted = (name: string) =>
-  `「${oneLine(name).replace(/[「｢]/g, '『').replace(/[」｣]/g, '』')}」`;
+  `「${oneLine(name)
+    .replace(/[「｢﹁]/g, '『')
+    .replace(/[」｣﹂]/g, '』')}」`;
+
+/** 文に入れたときに、同じに見える名前か。絵文字の形を変えるだけの、見えない文字の違いは数えない */
+const looksOf = (name: string) => quoted(name).replace(/[\uFE00-\uFE0F\u200D]/g, '');
+
+/** 部品と付属品。名前は重なってよく、部品と付属品なら ID も重なりうる */
+export function targetsOf({ parts, accessories }: Pattern): Target[] {
+  const all = [
+    ...parts.map(({ id, name }) => ({ key: `part/${id}`, name, id: `部品の ID: ${id}` })),
+    ...accessories.map(({ id, name }) => ({
+      key: `accessory/${id}`,
+      name,
+      id: `付属品の ID: ${id}`,
+    })),
+  ];
+  const looks = [WHOLE, ...all].map(({ name }) => looksOf(name));
+  return all.map((one) => ({
+    ...one,
+    id: looks.filter((look) => look === looksOf(one.name)).length > 1 ? one.id : null,
+  }));
+}
 
 const targetText = (target: Target) =>
   target === WHOLE
     ? WHOLE.name
-    : quoted(target.name) + (target.id === null ? '' : `（ID: ${target.id}）`);
+    : quoted(target.name) + (target.id === null ? '' : `（${target.id}）`);
 
 /** 1 件の直しの文。「「耳」をもっと大きく。」。選んだ順ではなく、いつも並びの順に書く */
 export function fixText({ targets, differences }: Fix, all: readonly Target[]): string {
@@ -89,7 +98,7 @@ export function fixText({ targets, differences }: Fix, all: readonly Target[]): 
 
 /** エージェントのチャットに貼る文 */
 export function askText(ask: {
-  work: string;
+  work: { id: string; name: string };
   number: number;
   /** 前の版なら、いまの版ではなく、その版から直してもらう */
   isOld: boolean;
@@ -100,9 +109,11 @@ export function askText(ask: {
 }): string {
   const words = oneLine(ask.words);
   return [
-    `amizu の${quoted(ask.work)}の版 ${String(ask.number)} を${ask.isOld ? 'もとに' : ''}直して。`,
+    `amizu の${quoted(ask.work.name)}の版 ${String(ask.number)} を${ask.isOld ? 'もとに' : ''}直して。`,
     ...ask.fixes.map((fix) => fixText(fix, ask.targets)),
     words && (/[。．.！？!?…]$/.test(words) ? words : `${words}。`),
     `直したら 3D の絵を${ask.hasPhotos ? '写真と見比べて' : '確かめて'}、違えば直して。`,
+    // 同じ名前の作品があっても、取り違えないように
+    `（作品の ID: ${ask.work.id}）`,
   ].join('');
 }
