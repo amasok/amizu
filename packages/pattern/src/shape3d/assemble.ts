@@ -1,7 +1,16 @@
 import { countPieces, countPlaced } from '../placements.ts';
 import type { Accessory, Part, Pattern, Placement } from '../schema.ts';
 import { roundSize } from './profile.ts';
-import { extent, ringPoint, shapePart, type PartShape, type Size } from './part.ts';
+import {
+  extent,
+  reshapePart,
+  ringPoint,
+  shapePart,
+  type PartShape,
+  type Sewn,
+  type Size,
+} from './part.ts';
+import { sewRims } from './seam.ts';
 import { contactAt, contains, levelFrom, meanRadius, type End } from './surface.ts';
 import {
   add,
@@ -141,6 +150,12 @@ const radiusOf = (shape: PartShape) =>
   shape.form === 'tube' ? Math.max(0, ...shape.rings.map(meanRadius)) : 0;
 const linesOf = (shape: PartShape) => (shape.form === 'tube' ? shape.rings : shape.rows);
 const heightOf = (shape: PartShape) => linesOf(shape).at(-1)?.y ?? 0;
+/** 縫い合わせた底は、縁から離れた所が上がっている。端の輪の、`y` からの高さ */
+const liftAt = (shape: PartShape, end: End) => {
+  if (shape.form !== 'tube' || shape.sewn === undefined) return 0;
+  const up = shape.rings.at(end === 'start' ? 0 : -1)?.lobes?.up;
+  return up === undefined ? 0 : up.reduce((sum, value) => sum + value, 0) / up.length;
+};
 /** `attach` の端が、相手へ `depth` 沈むときの、付ける点から部品の原点までの距離。外へ向かって正 */
 const originFrom = (shape: PartShape, attach: End, depth: number) =>
   attach === 'start' ? -((linesOf(shape)[0]?.y ?? 0) + depth) : heightOf(shape) - depth;
@@ -154,6 +169,8 @@ const joinEnds = (
   end: End,
   placement: Placement,
   frame: Frame,
+  /** 縁どうしを縫い合わせるときの、正面の向き (`Seam`) */
+  seam: number | undefined,
 ): Joint => {
   const { attach = 'finish' } = placement;
   const [wide, wideChild] = [radiusOf(parent), radiusOf(child)];
@@ -170,17 +187,21 @@ const joinEnds = (
     0.9 * wide,
     0.9 * wideChild,
   );
-  const depth = Math.min(
+  const overlap = Math.min(
     levelFrom(parent.rings, end, contact).depth +
       levelFrom(child.rings, attach, contact).depth +
       // とじ合わせる分
       child.thickness,
     heightOf(child) / 2,
   );
+  // 縫い合わせた縁は、同じ所を通る
+  const depth = seam === undefined ? overlap : 0;
+  const lifts = seam === undefined ? [liftAt(parent, end), liftAt(child, attach)] : [];
+  const [lift = 0, own = 0] = lifts;
   const { basis: from, side } = frame;
   const outward = scale(from.y, end === 'finish' ? 1 : -1);
-  const turn = radians(placement.angle);
-  const front = toWorld(from, [Math.sin(turn) * side, 0, Math.cos(turn)]);
+  const turn = seam ?? radians(placement.angle) * side;
+  const front = toWorld(from, [Math.sin(turn), 0, Math.cos(turn)]);
   const upward = upwardOn(outward, front);
   const direction = lean(outward, upward, placement.tilt);
   // 正面も、軸と一緒に傾ける
@@ -195,12 +216,15 @@ const joinEnds = (
   const childSide = end === attach ? (side === 1 ? -1 : 1) : side;
   const anchor = add(
     frame.position,
-    toWorld(from, [0, end === 'finish' ? heightOf(parent) : 0, 0]),
+    toWorld(from, [0, (end === 'finish' ? heightOf(parent) : 0) + lift, 0]),
   );
   return {
     anchor,
     frame: {
-      position: add(anchor, scale(direction, originFrom(child, attach, depth))),
+      position: add(
+        anchor,
+        scale(direction, originFrom(child, attach, depth) + (attach === 'start' ? -own : own)),
+      ),
       basis,
       side: childSide,
     },
@@ -363,6 +387,117 @@ const rootFrame = (shape: PartShape, { top }: Part): Frame => {
   };
 };
 
+/**
+ * 部品の `side` を引く。左右に付けた部品では個数ごとに違うので、1 個目の値を使う。
+ * 縁を縫い合わせる前に要るのは、向きだけ。垂れる角度では左右が変わらないので、探さない
+ */
+const sidesOf = (parts: readonly Part[], shapes: readonly PartShape[]) => {
+  const indexes = new Map(parts.map(({ id }, index) => [id, index]));
+  const known = new Map<number, Frame | null>();
+  const frameAt = (index: number): Frame | null => {
+    const [part, shape] = [parts[index], shapes[index]];
+    if (part === undefined || shape === undefined) return null;
+    const [placement] = part.placements;
+    if (placement === undefined) return rootFrame(shape, part);
+    const to = indexes.get(placement.to) ?? -1;
+    const [parentPart, parent, frame] = [parts[to], shapes[to], frameOf(to)];
+    if (parentPart === undefined || parent === undefined || frame === null) return null;
+    const end = sharedEnd(parentPart, parent, part, shape, placement);
+    return end !== null && parent.form === 'tube' && shape.form === 'tube'
+      ? joinEnds(parent, shape, end, placement, frame, undefined).frame
+      : joinSide(parent, shape, false, placement, frame).frame;
+  };
+  const frameOf = (index: number): Frame | null => {
+    const found = known.get(index);
+    if (found !== undefined) return found;
+    const frame = frameAt(index);
+    known.set(index, frame);
+    return frame;
+  };
+  return (index: number): 1 | -1 => frameOf(index)?.side ?? 1;
+};
+
+/**
+ * 山のある開いた縁に、縁どうしで付ける部品を探し、同じ 1 本の縁に沿わせる。`turns` は、部品ごとの正面の向き。
+ * 形は部品ごとに 1 つなので、1 か所だけに付ける部品に限る。1 つの縁には、初めの 1 つだけを沿わせる
+ */
+const sewAll = (
+  pattern: Pattern,
+  flat: PartShape[],
+): { shapes: PartShape[]; turns: ReadonlyMap<number, number> } => {
+  const turns = new Map<number, number>();
+  const isHilly = (shape: PartShape | undefined) =>
+    shape?.form === 'tube' && shape.rings.at(-1)?.lobes !== undefined;
+  // 山は編み終わりの縁にしかできない。ふつうの作品は、ここで終わる
+  if (!flat.some(isHilly)) return { shapes: flat, turns };
+
+  const { parts } = pattern;
+  type Match = { child: number; parent: number; end: End; attach: End; placement: Placement };
+  const matches = parts.flatMap((part, child): Match[] => {
+    const [placement, ...others] = part.placements;
+    if (placement === undefined || others.length > 0 || placement.tilt !== 0) return [];
+    const parent = parts.findIndex(({ id }) => id === placement.to);
+    const [parentPart, own, shape] = [parts[parent], flat[parent], flat[child]];
+    if (parentPart === undefined || own === undefined || shape === undefined) return [];
+    if (!isHilly(own) && !isHilly(shape)) return [];
+    if (placement.round !== 1 && placement.round !== parentPart.rounds.length) return [];
+    const end = sharedEnd(parentPart, own, part, shape, placement);
+    if (end === null) return [];
+    return [{ child, parent, end, attach: placement.attach ?? 'finish', placement }];
+  });
+
+  const isUsed = (index: number, at: End) =>
+    matches.some(
+      ({ child, parent, end, attach }) =>
+        (child === index && attach === at) || (parent === index && end === at),
+    );
+  const sideOf = sidesOf(parts, flat);
+  /** もう縫い合わせた縁 */
+  const taken = new Set<string>();
+  const bent = new Map<number, PartShape & { form: 'tube' }>();
+  const sewn = new Map<number, Sewn>();
+  const shapeAt = (index: number) => bent.get(index) ?? flat[index];
+  for (const { child, parent, end, attach, placement } of matches) {
+    const rims = [`${String(parent)} ${end}`, `${String(child)} ${attach}`];
+    if (rims.some((rim) => taken.has(rim))) continue;
+    const [own, shape] = [shapeAt(parent), shapeAt(child)];
+    if (own?.form !== 'tube' || shape?.form !== 'tube') continue;
+    const angle = radians(placement.angle);
+    const turn = placement.angle === 0 ? 0 : angle * sideOf(parent);
+    const opposite = (at: End): End => (at === 'start' ? 'finish' : 'start');
+    const isBothSewn = {
+      parent: isUsed(parent, opposite(end)),
+      child: isUsed(child, opposite(attach)),
+    };
+    const seam = sewRims(own, shape, { end, attach, turn, isBothSewn });
+    if (seam === null) continue;
+    turns.set(child, seam.turn);
+    for (const rim of rims) taken.add(rim);
+    const beyond = [hasHole(shape, opposite(attach)), hasHole(own, opposite(end))];
+    for (const [index, from, rings, at, isHollow] of [
+      [parent, own, seam.parent, end, beyond[0]],
+      [child, shape, seam.child, attach, beyond[1]],
+    ] as const) {
+      bent.set(index, { ...from, rings: rings ?? from.rings });
+      sewn.set(index, { ...sewn.get(index), [at]: isHollow ? 'hollow' : 'closed' });
+    }
+  }
+  return {
+    turns,
+    shapes: flat.map((shape, i) => {
+      const [own, ends] = [bent.get(i), sewn.get(i)];
+      if (own === undefined || ends === undefined || shape.form !== 'tube') return shape;
+      return own.rings === shape.rings
+        ? { ...shape, sewn: ends }
+        : reshapePart(pattern, shape, own.rings, ends);
+    }),
+  };
+};
+
+/** 端に穴が開いているか */
+const hasHole = ({ rings }: PartShape & { form: 'tube' }, end: End) =>
+  meanRadius(rings.at(end === 'start' ? 0 : -1) ?? { y: 0, radius: 0, straight: 0 }) > 1e-3;
+
 type Box = { min: [number, number, number]; max: [number, number, number] };
 const emptyBox = (): Box => ({
   min: [Infinity, Infinity, Infinity],
@@ -418,9 +553,10 @@ export const assemblePattern = (
     for (const { ops } of rounds) totalStitches += pieces * roundSize(ops, pattern.gauge).count;
   }
   const detail = stitches && totalStitches <= SHAPE_LIMITS.stitches ? 'stitches' : 'surface';
-  const shapes = parts.flatMap(
+  const flat = parts.flatMap(
     ({ id }) => shapePart(pattern, id, { stitches: detail === 'stitches' }) ?? [],
   );
+  const { shapes, turns } = sewAll(pattern, flat);
 
   type Piece = Omit<PlacedPart, 'position' | 'quaternion' | 'anchor'> & Joint & { root: boolean };
   const placed: Piece[] = [];
@@ -440,10 +576,10 @@ export const assemblePattern = (
       const end = sharedEnd(parentPart, parent, part, shape, at);
       joint =
         end !== null && parent.form === 'tube' && shape.form === 'tube'
-          ? joinEnds(parent, shape, end, at, owner.frame)
+          ? joinEnds(parent, shape, end, at, owner.frame, turns.get(item.index))
           : joinSide(parent, shape, part.stuffing !== 'firm', at, owner.frame);
     }
-    const frame = joint?.frame ?? rootFrame(shape, part);
+    const frame = joint?.frame ?? rootFrame(flat[item.index] ?? shape, part);
     const group = owner?.group ?? boxes.length;
     if (owner === undefined) boxes.push({ root: part.id, box: emptyBox() });
     const box = boxes[group]?.box;

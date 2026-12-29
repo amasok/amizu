@@ -24,6 +24,8 @@ export const FACE = {
   round: 1,
   /** 編み地の内側の面。暗くする */
   inside: 2,
+  /** 描かない。縫い合わせた縁の先は、相手の面がふさぐ */
+  hidden: 3,
 } as const;
 
 /** 広がった口とみなす太さ (いちばん太い所に対する割合)。これより細い端は、絞って閉じたことにする */
@@ -57,14 +59,15 @@ export const openEnds = (
   shape: PartShape,
 ): { start: boolean; finish: boolean } => {
   if (shape.form === 'sheet') return { start: false, finish: false };
-  const { rings } = shape;
+  const { rings, sewn } = shape;
   const wide = Math.max(...rings.map(({ radius }) => radius));
   const limit = (stuffing === 'none' ? 0.02 : OPEN) * wide;
   const isOpen = (end: 'start' | 'finish') => {
+    if (sewn?.[end] === 'hollow') return true;
     // 相手に縫い付けた端は、外から見えない
     const isSewn =
       placements.length > 0 && placements.every(({ attach = 'finish' }) => attach === end);
-    return !isSewn && (rings.at(end === 'start' ? 0 : -1)?.radius ?? 0) > limit;
+    return !isSewn && !sewn?.[end] && (rings.at(end === 'start' ? 0 : -1)?.radius ?? 0) > limit;
   };
   return { start: isOpen('start'), finish: isOpen('finish') };
 };
@@ -107,8 +110,14 @@ const roundsBetween = (picks: readonly number[]) =>
     return before + ((pick - before) >> 1);
   });
 
+/**
+ * 縫い合わせた縁から `steps` 本目の輪の、内側の面へ寄せる割合。縁では 2 枚の外側の面が重なるので、
+ * 厚みの分だけ寄せると、内側の面が相手の面を突き抜ける
+ */
+const insetAt = (steps: number) => [0, 0.4][steps] ?? 1;
+
 const tubeMesh = (
-  { rings, thickness }: PartShape & { form: 'tube' },
+  { rings, thickness, sewn }: PartShape & { form: 'tube' },
   picks: readonly number[],
   around: number,
   open: { start: boolean; finish: boolean },
@@ -139,30 +148,34 @@ const tubeMesh = (
     out: 0,
     up,
   });
+  const [startKind, finishKind] = [sewn?.start, sewn?.finish].map((seam) =>
+    seam ? FACE.hidden : FACE.smooth,
+  ) as [number, number];
   if (open.start || open.finish) {
     // 口が見える部品は、内側の面と縁も張る
-    const inner = outer.map((station): Station => ({
+    const inner = outer.map((station, i): Station => ({
       ...station,
-      inset: thickness,
+      inset:
+        thickness * Math.min(sewn?.start ? insetAt(i) : 1, sewn?.finish ? insetAt(last - i) : 1),
       out: -station.out,
       up: -station.up,
       ...(station.between && { between: { ...station.between, side: -1 as const } }),
     }));
     stations.push(...inner.toReversed());
-    kinds.push(FACE.smooth, ...rounds.map(() => FACE.inside));
+    kinds.push(finishKind, ...rounds.map(() => FACE.inside));
     rounds.push(rounds.at(-1) ?? 0, ...rounds.toReversed());
     if (open.start && outer[0]) {
       stations.push(outer[0]);
       rounds.push(0);
-      kinds.push(FACE.smooth);
+      kinds.push(startKind);
     }
   } else {
     stations.unshift(cap(outer[0], -1));
     stations.push(cap(outer[last], 1));
     rounds.unshift(0);
     rounds.push(rounds.at(-1) ?? 0);
-    kinds.unshift(FACE.smooth);
-    kinds.push(FACE.smooth);
+    kinds.unshift(startKind);
+    kinds.push(finishKind);
   }
 
   const mesh = emptyMesh(stations.length, around);

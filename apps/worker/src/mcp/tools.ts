@@ -74,7 +74,7 @@ const READERS: Tool[] = [
     {
       title: '作品の詳細',
       description:
-        '作品の寸法・糸・ゲージ・メモと、写真の一覧、編み図のいちばん新しい版の番号と日時を返す。写真の url は、15 分だけログインなしで読める。' +
+        '作品の寸法・糸・ゲージ・メモと、写真の一覧、編み図のいちばん新しい版の番号と日時 (latestVersion) を返す。version は作品の登録内容の番号で、編み図の版ではない。写真の url は、15 分だけログインなしで読める。' +
         MARKS_GUIDE,
       inputSchema: WORK_INPUT,
       annotations,

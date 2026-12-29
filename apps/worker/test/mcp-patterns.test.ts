@@ -592,3 +592,37 @@ it('失敗しても、入力・名前・トークンを、応答にもログに�
   for (const result of results) expect(textOf(result)).not.toContain(marker);
   expect(logs.flatMap(({ mock }) => mock.calls)).toEqual([['mcp_tool_failed']]);
 });
+
+it('段の数が変わっても、付ける段を同じ書き込みで直したものは、警告に出さない', async () => {
+  await edit(0, SET_BEAR);
+  const insert = { action: 'insert_rounds', part: 'head', after: 1, rounds: [sc(6)] };
+  const tried = async (...changes: object[]) =>
+    ((await edit(1, [insert, ...changes], { dryRun: true })) as Edited).warnings;
+  const [before] = await tried();
+  for (const id of ['eye', 'ear']) expect(before).toContain(id);
+
+  const moved = (
+    item: { placements?: readonly object[] | undefined } | undefined,
+    by: (i: number) => number,
+  ) => ({
+    ...item,
+    placements: item?.placements?.map((one, i) => ({
+      ...one,
+      round: (one as { round: number }).round + by(i),
+    })),
+  });
+  const eye = bear.accessories?.find(({ id }) => id === 'eye');
+  const ear = bear.parts.find(({ id }) => id === 'ear');
+  const fixEye = { action: 'replace_accessory', value: moved(eye, () => 1) };
+  const fixEar = { action: 'replace_part', value: moved(ear, () => 1) };
+  expect((await tried(fixEye))[0]).not.toContain('eye');
+  const [rest] = await tried(fixEar);
+  expect(rest).toContain('eye');
+  expect(rest).not.toContain('ear');
+  // 片方の目だけを直したら、もう片方が残っている
+  const half = { action: 'replace_accessory', value: moved(eye, (i) => (i === 0 ? 1 : 0)) };
+  expect((await tried(half, fixEar))[0]).toContain('eye');
+  // 同じ書き込みで足したものは、新しい段に合わせてある
+  const added = { action: 'add_accessory', value: { ...eye, id: 'extra' } };
+  expect((await tried(added))[0]).not.toContain('extra');
+});
