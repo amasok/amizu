@@ -102,21 +102,39 @@ function sizesOf(
   return { sizes, size: null };
 }
 
-/** 段の数が変わった部品に、ほかのものが付いているときの注意。付ける段の番号は、勝手に動かさない */
+/**
+ * 段の数が変わった部品に、ほかのものが付いているときの注意。付ける段の番号は、勝手に動かさない。
+ * 同じ書き込みで足したものと、`round` を直したものは、もう確かめてあるので数えない
+ */
 export function movedPlacements(before: Pattern | null, after: Pattern): string[] {
   const counts = new Map(before?.parts.map(({ id, rounds }) => [id, rounds.length]));
+  const roundsOf = (item: { placements: readonly { to: string; round: number }[] }, id: string) =>
+    item.placements.filter(({ to }) => to === id).map(({ round }) => round);
+  const known = new Map<string, Pattern['parts'][number] | Pattern['accessories'][number]>(
+    before === null ? [] : itemsOf(before),
+  );
   return after.parts.flatMap(({ id, rounds }) => {
     const count = counts.get(id);
     if (count === undefined || count === rounds.length) return [];
-    const attached = [...after.parts, ...after.accessories]
-      .filter(({ placements }) => placements.some(({ to }) => to === id))
-      .map((item) => item.id);
+    const attached = itemsOf(after)
+      .filter(([key, item]) => {
+        const earlier = known.get(key);
+        const old = earlier === undefined ? [] : roundsOf(earlier, id);
+        return roundsOf(item, id).some((round, i) => old[i] === round);
+      })
+      .map(([, item]) => item.id);
     if (attached.length === 0) return [];
     return [
       `部品 ${id} の段が ${String(count)} から ${String(rounds.length)} に変わりました。付けている ${attached.join('・')} の placements の round は自動では動かないので、位置を確かめてください`,
     ];
   });
 }
+
+/** 部品と付属品。ID は、部品と付属品で重なってもよい */
+const itemsOf = ({ parts, accessories }: Pattern) => [
+  ...parts.map((part) => [`part ${part.id}`, part] as const),
+  ...accessories.map((accessory) => [`accessory ${accessory.id}`, accessory] as const),
+];
 
 /** 前の版から中身が変わった部品の ID */
 export function changedParts(before: Pattern | null, after: Pattern): Set<string> {

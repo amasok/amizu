@@ -87,7 +87,7 @@ export const PATTERN_READERS: Tool[] = [
     {
       title: '編み図',
       description: `編み図 (pattern) と、計算した個数・目数・寸法 (calculated)、版の番号と変更理由、いまの版の番号 (latest)、作品の状態を返す。
-picture は、その版の 3D を 6 つの向きから描いた絵 (PNG) の URL で、15 分だけ開ける。
+picture は、その版の 3D を 6 つの向きから描いた絵 (PNG) の URL で、15 分だけ開ける。後ろに &view=front (side・back・top・bottom・angle も) を付けると、1 つの向きを大きく描く。
 calculated.parts の stitches は、1 段目から順の目数。size は 1 個分の mm で、作品全体の size は付属品を除く。
 大きい編み図では pattern の段を省くので、部品ごとに part を指定して読む。直すときは、latest を edit_pattern の base にする。`,
       inputSchema: GET_INPUT,
@@ -308,10 +308,9 @@ function draftOf(
 /** 絵を描く計算は同じ所を何度も回るので、V8 が速い形に直すまで、くり返しておく */
 const WARM_DRAWINGS = 10;
 
-/** 見本の部品に、山のある段を足したもの。輪郭を場所ごとに変える計算も通しておく */
-const withHills = (pattern: Pattern): Pattern => ({
-  ...pattern,
-  parts: pattern.parts.map((part) => ({
+/** 見本の部品に山のある段を足し、縁に同じ部品を縫い合わせたもの。輪郭を場所ごとに変える計算も通しておく */
+const withHills = (pattern: Pattern): Pattern => {
+  const parts = pattern.parts.map((part): Pattern['parts'][number] => ({
     ...part,
     rounds: [
       ...part.rounds,
@@ -323,8 +322,12 @@ const withHills = (pattern: Pattern): Pattern => ({
         ],
       },
     ],
-  })),
-});
+  }));
+  const [body] = parts;
+  if (body === undefined) return pattern;
+  const placement = { to: body.id, round: body.rounds.length, angle: 0, tilt: 0, note: '' };
+  return { ...pattern, parts: [...parts, { ...body, id: 'sewn', placements: [placement] }] };
+};
 
 /**
  * 小さい見本を計算して、V8 にコードを読み込ませておく。起動した直後の要求は、コードの読み込みだけで
