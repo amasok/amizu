@@ -174,3 +174,25 @@ test('幅 320 px の縦と、低い横向きの画面でも、付けて保存で
   await expect(page.getByRole('heading', { level: 1, name: 'しかく' })).toBeVisible();
   expect(Object.keys(await saved(page, workId)).sort()).toEqual(['bottom', 'size', 'top']);
 });
+
+test('保存の応答が届かなかった後に消した印は、次の保存で消える', async ({ page }) => {
+  await openMarks(page, 'works-6@example.com');
+  const { workId } = ids(page);
+  await press(page, 0.5, 0.2);
+  // 保存は済んだのに、応答が届かなかった
+  await page.route(
+    '**/marks',
+    async (route) => {
+      await route.fetch();
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await button(page, '保存する').click();
+  await expect(page.getByRole('alert')).toContainText('つながりませんでした');
+  await kind(page, 'てっぺん').check();
+  await button(page, 'この印を消す').click();
+  await button(page, '保存する').click();
+  await expect(page.getByRole('heading', { level: 1, name: 'しかく' })).toBeVisible();
+  expect((await saved(page, workId)).top).toBeUndefined();
+});

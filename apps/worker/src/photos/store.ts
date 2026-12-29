@@ -17,8 +17,8 @@ import { jpegSize } from './clean-jpeg.ts';
 const UPLOAD_TIME = 10 * 60 * 1000;
 /** 一度に片付ける写真。D1 の 1 文の変数は 100 個まで */
 const DISCARD_AT_ONCE = 20;
-/** 写真の大きさを読むのに要る、JPEG の頭 (バイト)。大きさは、色の情報 (ICC プロファイル) の後ろにある */
-const JPEG_HEAD = 64 * 1024;
+/** 写真の大きさを読むのに要る、JPEG の頭 (バイト)。大きさは、色の情報 (ICC プロファイル) の後ろにある。1 つの区切りは 64 KB まで */
+const JPEG_HEAD = 128 * 1024;
 
 /** D1 に書く行の数。apps/worker/test/daily-limit.test.ts で測る */
 const ROWS = {

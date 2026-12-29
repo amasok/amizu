@@ -5,7 +5,7 @@ import {
   type Photo,
   type PhotoMarks,
 } from '@amizu/contract';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { changeMarks, getFreshWork, messageOf } from './api.ts';
 import { Icon } from './icons.tsx';
 import { PHOTO_VIEWS } from './labels.ts';
@@ -54,6 +54,8 @@ function Editor({ workId, photo, back }: { workId: string; photo: Photo; back: s
   const isOffline = useOffline();
   const isMounted = useMounted();
   const id = useId();
+  /** 送ろうとした種類。応答が届かなければ、サーバーに書けたか分からないので、次も送る */
+  const tried = useRef(new Set<MarkKind>());
 
   const goNext = (after: PhotoMarks, from: MarkKind, done: string) => {
     const next = nextKind(after, from);
@@ -69,8 +71,13 @@ function Editor({ workId, photo, back }: { workId: string; photo: Photo; back: s
     const after = { ...marks, [placed]: point };
     setMarks(after);
     const { name } = MARKS[placed];
-    if (isDone && isNew) goNext(after, placed, `${name}に付けました。`);
-    else setSaid(`${name}、${placeText(point)}。`);
+    if (isDone && isNew) {
+      goNext(after, placed, `${name}に付けました。`);
+      return;
+    }
+    // ほかの印をつかんで直した後も、まだ付けていない種類を選んだままにする。次に押して、直した印を飛ばさないため
+    if (marks[kind]) setKind(placed);
+    setSaid(`${name}、${placeText(point)}。`);
   };
   const erase = () => {
     if (!marks[kind]) return;
@@ -79,12 +86,14 @@ function Editor({ workId, photo, back }: { workId: string; photo: Photo; back: s
   };
   const save = async () => {
     const changes = marksToSend(photo.marks, marks);
+    for (const one of tried.current) changes[one] = marks[one] ?? null;
     if (Object.keys(changes).length === 0) {
       goBack(back);
       return;
     }
     setBusy(true);
     setMessage('');
+    for (const one of MARK_KINDS) if (one in changes) tried.current.add(one);
     try {
       await changeMarks(workId, photo.id, changes);
       if (isMounted()) goBack(back);

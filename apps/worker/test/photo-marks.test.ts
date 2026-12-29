@@ -65,6 +65,18 @@ describe('印の保存', () => {
     });
   });
 
+  it('いちばん長い色の情報が付いた写真でも、画素数が分かる', async () => {
+    const [head, body] = [sized(300, 400).subarray(0, 2), sized(300, 400).subarray(2)];
+    const profile = new Uint8Array(2 + 65_535);
+    profile.set([0xff, 0xe2, 0xff, 0xff, ...new TextEncoder().encode('ICC_PROFILE\0')]);
+    const work = await a.create();
+    const photo = await a.addPhoto(work, {
+      content: new Uint8Array([...head, ...profile, ...body]),
+    });
+    await mark(a, work, photo, { top: at(0.5, 0.1) });
+    expect((await photoOf(a, work))?.marks.size).toEqual({ width: 300, height: 400 });
+  });
+
   it('印を知らない前の画面が方向とメモを直しても、写真を送り直しても、印は残る', async () => {
     const work = await a.create();
     const photo = await a.addPhoto(work);
@@ -205,6 +217,16 @@ describe('比率', () => {
     expect(describeMarks(photo, work)?.mm).toMatchObject({ heightFrom: 'target', width: 48 });
     expect(describeMarks(photo, { size: none, target: null })).not.toHaveProperty('mm');
     expect(describeMarks(photo)).not.toHaveProperty('mm');
+  });
+
+  it('本体の外にある印からは、高さの比率を出さない', () => {
+    const marks = { ...all, neck: at(0.5, 0.7), leftEye: at(0.4, 0), rightEye: at(0.6, 0) };
+    const found = describeMarks({ view: 'front', marks });
+    expect(Object.keys(found?.ratiosToHeight ?? {})).toEqual([
+      'width',
+      'widestFromBottom',
+      'eyeGap',
+    ]);
   });
 
   it('足りない印の比率は出さない。目は、片方だけでも高さが分かる', () => {

@@ -10,7 +10,8 @@ const UPRIGHT = ['front', 'side', 'back'];
 type MarkedPhoto = Pick<Photo, 'view' | 'marks'>;
 
 const NOTE = '印は人が目で付けたもの。斜めから撮った写真では、比率は正確でない';
-const NO_RATIOS = '比率は、縦に写した正面・側面・背面の写真で、要る印がそろったときだけ出す';
+const NO_RATIOS =
+  '比率は、縦に写した正面・側面・背面の写真で、要る印がそろい、写真の画素数が分かるときだけ出す';
 
 /**
  * 作品の高さを 1 とした長さと、幅を 1 とした目の間隔。印が足りないものは入れない。
@@ -40,7 +41,9 @@ function ratiosOf({ view, marks }: MarkedPhoto) {
     const ys = points.flatMap((point) => (point ? [point.y] : []));
     if (ys.length === 0) return;
     const y = ys.reduce((sum, one) => sum + one, 0) / ys.length;
-    toHeight[name] = thousandth(((bottom.y - y) * size.height) / height);
+    const ratio = ((bottom.y - y) * size.height) / height;
+    // 本体の外にあるなら、押し間違いか、本体の印のほうが違う
+    if (ratio >= 0 && ratio <= 1) toHeight[name] = thousandth(ratio);
   };
   length('width', width);
   if (left && right) fromBottom('widestFromBottom', [left, right]);

@@ -70,12 +70,22 @@ test('印を順に付ける → 直す → 保存 → 写真の画面と圏外�
   await press(page, 0.83, 0.5);
   await expect(kind(page, '左の目')).toBeChecked();
 
-  // 付いた印をつかむと、その印が動く。押すだけなら、選ぶだけ
+  // 付いた印をつかむと、その印が動く。次に付ける種類は変わらないので、続けて押せる
   await drag(page, [0.83, 0.5], [0.7, 0.45]);
-  await expect(kind(page, '右の端')).toBeChecked();
+  await expect(kind(page, '左の目')).toBeChecked();
+  // ほかの印のすぐ近くでも、まだ付けていない印は、押した所に付く
+  await press(page, 0.68, 0.45);
+  await expect(kind(page, '右の目')).toBeChecked();
+  await expect(kind(page, '左の目')).toHaveAccessibleName(/左から 6[789]%/);
+  await expect(kind(page, '右の端')).toHaveAccessibleName(/左から (69|70|71)%/);
+  // 付けてある種類を選んでいる間は、ほかの印を押すと、選ぶだけ
+  await kind(page, '左の目').check();
   await press(page, 0.17, 0.5);
   await expect(kind(page, '左の端')).toBeChecked();
-  // 選んだまま、離れた所を押すと、そこへ動く
+  await expect(kind(page, '左の端')).toHaveAccessibleName(/左から 17%/);
+  // 選んだまま、すぐ近くを押し直しても、離れた所を押しても、そこへ動く
+  await press(page, 0.21, 0.5);
+  await expect(kind(page, '左の端')).toHaveAccessibleName(/左から 2[012]%/);
   await press(page, 0.3, 0.42);
   await expect(kind(page, '左の端')).toBeChecked();
   // 消して、付け直す

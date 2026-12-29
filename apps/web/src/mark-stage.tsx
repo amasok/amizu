@@ -194,7 +194,6 @@ export function MarkStage(props: {
           moved: true,
         };
     gesture.current = hold;
-    if (near) props.onSelect(near.kind);
     setDraft({ kind: hold.kind, point: hold.point, finger: start });
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -227,7 +226,13 @@ export function MarkStage(props: {
     if (hold === null || hold === 'pinch' || hold.pointer !== event.pointerId) return;
     gesture.current = null;
     setDraft(null);
-    if (event.type === 'pointerup' && hold.moved) props.onPlace(hold.kind, hold.point, true);
+    if (event.type !== 'pointerup') return;
+    const pressed = stage && zoom && toPhoto(hold.start, stage, zoom);
+    if (hold.moved) props.onPlace(hold.kind, hold.point, true);
+    // 印の近くを押しただけ。選んでいる印の押し直しか、まだ付けていない印なら、押した所に付ける
+    else if ((hold.kind === kind || !marks[kind]) && pressed && isInside(pressed)) {
+      props.onPlace(kind, toMark(pressed), true);
+    } else props.onSelect(hold.kind);
   };
 
   /** 拡大していて印が枠から出るなら、印を真ん中に出す */
