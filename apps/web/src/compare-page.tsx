@@ -10,7 +10,7 @@ import { patternBase, Unreadable } from './pattern-view.tsx';
 import { useLoaded } from './use-loaded.ts';
 import { loadSolid, WithModule } from './with-module.tsx';
 
-/** 写真と立体を見比べて、よければ確定する。@param number 省くと、いちばん新しい版 */
+/** 写真と立体を見比べて、違えば直しを頼み、よければ確定する。@param number 省くと、いちばん新しい版 */
 export function ComparePage({ id, number }: { id: string; number: number | undefined }) {
   const { result, retry } = useLoaded(loadWorkAndPattern, patternKey(id, number));
   if (result.state === 'ready' && result.value.loaded) {
@@ -68,9 +68,15 @@ function Ready(props: { work: Work; loaded: LoadedPattern; onReload: () => void 
         )}
       </main>
       <footer>
-        {canConfirm ? (
-          <>
-            <OfflineNote>確定は、つながってからできます。</OfflineNote>
+        {canConfirm && <OfflineNote>確定は、つながってからできます。</OfflineNote>}
+        <div className="columns">
+          <Link
+            to={`/works/${work.id}/versions/${String(number)}/fix`}
+            className="button secondary"
+          >
+            直してほしい
+          </Link>
+          {canConfirm ? (
             <button
               type="button"
               className="button"
@@ -81,12 +87,12 @@ function Ready(props: { work: Work; loaded: LoadedPattern; onReload: () => void 
             >
               これで確定
             </button>
-          </>
-        ) : (
-          <Link to={pathOfPattern} className="button secondary">
-            編み図を見る
-          </Link>
-        )}
+          ) : (
+            <Link to={pathOfPattern} className="button secondary">
+              編み図を見る
+            </Link>
+          )}
+        </div>
       </footer>
       {isAsking && (
         <ConfirmSheet

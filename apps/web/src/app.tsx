@@ -1,6 +1,7 @@
 import { ComparePage } from './compare-page.tsx';
 import { MaterialsPage } from './materials.tsx';
 import { ConnectAgent } from './connect-agent.tsx';
+import { FixPage } from './fix-page.tsx';
 import { Header, Link } from './parts.tsx';
 import { usePath } from './path.ts';
 import { PhotoViewer } from './photo-viewer.tsx';
@@ -14,9 +15,9 @@ import { loadPrint, WithModule } from './with-module.tsx';
 
 const NEW = /^\/works\/new(\/details)?$/;
 const WORK = /^\/works\/([0-9a-f-]+)(?:\/(edit)(\/details)?|\/photos\/([0-9a-f-]+))?$/;
-/** 作品の編み図。`versions/<番号>` は、その版だけを見る */
+/** 作品の編み図。`versions/<番号>` は、その版だけを見る。直してほしい所 (`fix`) は、版を取り違えないように、いつも番号を付ける */
 const PATTERN =
-  /^\/works\/([0-9a-f-]+)\/(?:(pattern)|(versions)|(?:versions\/([1-9][0-9]{0,5})(?:\/(3d|compare|materials|print))?)|(3d|compare|materials|print))$/;
+  /^\/works\/([0-9a-f-]+)\/(?:(pattern)|(versions)|(?:versions\/([1-9][0-9]{0,5})(?:\/(3d|compare|fix|materials|print))?)|(3d|compare|materials|print))$/;
 
 export const App = () => (
   <SignInGate>
@@ -51,6 +52,9 @@ function Page() {
           {({ PrintPage }) => <PrintPage key={path} id={workId} number={shown} />}
         </WithModule>
       );
+    }
+    if (page === 'fix' && shown !== undefined) {
+      return <FixPage key={path} id={workId} number={shown} />;
     }
     if (page === 'compare') return <ComparePage key={path} id={workId} number={shown} />;
     return (
