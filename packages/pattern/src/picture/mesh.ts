@@ -110,6 +110,12 @@ const roundsBetween = (picks: readonly number[]) =>
     return before + ((pick - before) >> 1);
   });
 
+/**
+ * 縫い合わせた縁から `steps` 本目の輪の、内側の面へ寄せる割合。縁では 2 枚の外側の面が重なるので、
+ * 厚みの分だけ寄せると、内側の面が相手の面を突き抜ける
+ */
+const insetAt = (steps: number) => [0, 0.4][steps] ?? 1;
+
 const tubeMesh = (
   { rings, thickness, sewn }: PartShape & { form: 'tube' },
   picks: readonly number[],
@@ -147,9 +153,10 @@ const tubeMesh = (
   ) as [number, number];
   if (open.start || open.finish) {
     // 口が見える部品は、内側の面と縁も張る
-    const inner = outer.map((station): Station => ({
+    const inner = outer.map((station, i): Station => ({
       ...station,
-      inset: thickness,
+      inset:
+        thickness * Math.min(sewn?.start ? insetAt(i) : 1, sewn?.finish ? insetAt(last - i) : 1),
       out: -station.out,
       up: -station.up,
       ...(station.between && { between: { ...station.between, side: -1 as const } }),

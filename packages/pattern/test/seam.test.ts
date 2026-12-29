@@ -341,6 +341,20 @@ describe('縫い合わせた縁の絵', () => {
     const [r = 0, g = 0] = palette?.subarray(color * 3, color * 3 + 2) ?? [];
     expect(color).not.toBe(0);
     expect(r).toBeGreaterThan(1.6 * g);
+    // 編み地の内側の面が、縫い合わせた縁から相手の外へ出ない
+    const top = count('top', pattern);
+    expect(top.green).toBeLessThan(0.002 * top.red);
+    const front = count('front', pattern);
+    expect(front.green).toBeLessThan(0.08 * front.red);
+    let outside = 0;
+    for (let y = 40; y < width; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const at = (rows?.[y * (width + 1) + x + 1] ?? 0) * 3;
+        const isRed = (palette?.[at] ?? 0) > 1.6 * (palette?.[at + 1] ?? 0);
+        if (isRed && at > 9 && Math.hypot(x - width / 2, y - width / 2) > width / 4) outside += 1;
+      }
+    }
+    expect(outside).toBeLessThan(0.002 * width * width);
   });
 
   it('6 こまで描ける編み図は、どの向きだけでも描ける。重なりが多ければ小さくする', () => {
