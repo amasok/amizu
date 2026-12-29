@@ -323,10 +323,11 @@ const withHills = (pattern: Pattern): Pattern => {
       },
     ],
   }));
-  const [body] = parts;
-  if (body === undefined) return pattern;
-  const placement = { to: body.id, round: body.rounds.length, angle: 0, tilt: 0, note: '' };
-  return { ...pattern, parts: [...parts, { ...body, id: 'sewn', placements: [placement] }] };
+  // 初めの部品は口がすぼまり、縁を縫い合わせられない
+  const open = parts.at(-1);
+  if (open === undefined) return pattern;
+  const placement = { to: open.id, round: open.rounds.length, angle: 0, tilt: 0, note: '' };
+  return { ...pattern, parts: [...parts, { ...open, id: 'sewn', placements: [placement] }] };
 };
 
 /**
