@@ -58,6 +58,9 @@ export type Skin = {
 
 export type Size = { height: number; width: number; depth: number };
 
+/** 相手の縁と 1 本に縫い合わせた端。口は見えない */
+export type Sewn = { start: boolean; finish: boolean };
+
 type Common = {
   part: string;
   /** 目の数。`stitches` を省いたときも入る */
@@ -73,7 +76,7 @@ type Common = {
  * `tube` は輪に編む部品、`sheet` は往復に編む平らな部品 (表は z の向き)
  */
 export type PartShape =
-  | (Common & { form: 'tube'; rings: Ring[]; skin?: Skin })
+  | (Common & { form: 'tube'; rings: Ring[]; skin?: Skin; sewn?: Sewn })
   | (Common & { form: 'sheet'; rows: Row[] });
 
 /** 断面の上の点と、断面の中での外の向き */
@@ -217,7 +220,7 @@ export const seamOf = ({ start }: Part) => (start.type === 'chain' ? 0 : 0.75);
 
 const placeStitches = (
   rounds: RoundStitches,
-  lines: { form: 'tube'; rings: Ring[] } | { form: 'sheet'; rows: Row[] },
+  lines: { form: 'tube'; rings: Ring[]; sewn?: Sewn } | { form: 'sheet'; rows: Row[] },
   seam: number,
   { gauge, yarns }: Pattern,
   thickness: number,
@@ -252,7 +255,10 @@ const placeStitches = (
       }
       if (spot === undefined) return;
       const { base, up, out, width, length } = spot;
-      const height = STITCH_HEIGHTS[st] * gauge.roundMm;
+      // 縫い合わせた縁では、縮めた編み地に合わせて、目が縁を越えないようにする
+      const isSewn = lines.form === 'tube' && lines.sewn?.finish && index === rounds.length - 1;
+      const usual = STITCH_HEIGHTS[st] * gauge.roundMm;
+      const height = isSewn ? Math.min(usual, length) : usual;
       // 鎖編みは、隣の目の頭の高さに渡る
       const middle = st === 'ch' ? Math.max(length, height) - height / 2 : height / 2;
       const center = add(add(base, scale(up, middle)), scale(out, -thickness / 2));
@@ -472,7 +478,7 @@ export const shapePart = (
     lines = { form: 'tube', rings, ...(skin && { skin }) };
   }
 
-  const shape: PartShape = {
+  return measured({
     ...common,
     ...lines,
     size: { height: 0, width: 0, depth: 0 },
@@ -480,7 +486,39 @@ export const shapePart = (
       expanded === null
         ? null
         : placeStitches(expanded.rounds, lines, seamOf(part), pattern, thickness),
-  };
+  });
+};
+
+/** 縁を縫い合わせて輪が動いた部品の、面・目・寸法を作り直す */
+export const reshapePart = (
+  pattern: Pattern,
+  shape: PartShape & { form: 'tube' },
+  rings: Ring[],
+  sewn: Sewn,
+): PartShape => {
+  const { thickness, stitches } = shape;
+  const part = findPart(pattern, shape.part);
+  const expanded = stitches && expandPart(pattern, shape.part);
+  const skin = skinOf(rings, thickness);
+  return measured({
+    ...shape,
+    rings,
+    sewn,
+    ...(skin && { skin }),
+    stitches:
+      part && expanded
+        ? placeStitches(
+            expanded.rounds,
+            { form: 'tube', rings, sewn },
+            seamOf(part),
+            pattern,
+            thickness,
+          )
+        : stitches,
+  });
+};
+
+const measured = (shape: PartShape): PartShape => {
   const [width, height, depth] = (
     [
       [1, 0, 0],

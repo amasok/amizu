@@ -214,6 +214,7 @@ export const createPainter = (paper: Paper, cell: number, most: number) => {
     }
     for (let i = 0; i + 1 < loops; i += 1) {
       const kind = kinds[i] as number;
+      if (kind === FACE.hidden) continue;
       const drop = kind === FACE.round ? groove * levels : 0;
       const dim = kind === FACE.inside ? INSIDE : 1;
       const row = i * around;

@@ -24,6 +24,8 @@ export const FACE = {
   round: 1,
   /** 編み地の内側の面。暗くする */
   inside: 2,
+  /** 描かない。縫い合わせた縁の先は、相手の面がふさぐ */
+  hidden: 3,
 } as const;
 
 /** 広がった口とみなす太さ (いちばん太い所に対する割合)。これより細い端は、絞って閉じたことにする */
@@ -57,14 +59,14 @@ export const openEnds = (
   shape: PartShape,
 ): { start: boolean; finish: boolean } => {
   if (shape.form === 'sheet') return { start: false, finish: false };
-  const { rings } = shape;
+  const { rings, sewn } = shape;
   const wide = Math.max(...rings.map(({ radius }) => radius));
   const limit = (stuffing === 'none' ? 0.02 : OPEN) * wide;
   const isOpen = (end: 'start' | 'finish') => {
     // 相手に縫い付けた端は、外から見えない
     const isSewn =
       placements.length > 0 && placements.every(({ attach = 'finish' }) => attach === end);
-    return !isSewn && (rings.at(end === 'start' ? 0 : -1)?.radius ?? 0) > limit;
+    return !isSewn && !sewn?.[end] && (rings.at(end === 'start' ? 0 : -1)?.radius ?? 0) > limit;
   };
   return { start: isOpen('start'), finish: isOpen('finish') };
 };
@@ -108,7 +110,7 @@ const roundsBetween = (picks: readonly number[]) =>
   });
 
 const tubeMesh = (
-  { rings, thickness }: PartShape & { form: 'tube' },
+  { rings, thickness, sewn }: PartShape & { form: 'tube' },
   picks: readonly number[],
   around: number,
   open: { start: boolean; finish: boolean },
@@ -139,6 +141,7 @@ const tubeMesh = (
     out: 0,
     up,
   });
+  const finishKind = sewn?.finish ? FACE.hidden : FACE.smooth;
   if (open.start || open.finish) {
     // 口が見える部品は、内側の面と縁も張る
     const inner = outer.map((station): Station => ({
@@ -149,7 +152,7 @@ const tubeMesh = (
       ...(station.between && { between: { ...station.between, side: -1 as const } }),
     }));
     stations.push(...inner.toReversed());
-    kinds.push(FACE.smooth, ...rounds.map(() => FACE.inside));
+    kinds.push(finishKind, ...rounds.map(() => FACE.inside));
     rounds.push(rounds.at(-1) ?? 0, ...rounds.toReversed());
     if (open.start && outer[0]) {
       stations.push(outer[0]);
@@ -161,8 +164,8 @@ const tubeMesh = (
     stations.push(cap(outer[last], 1));
     rounds.unshift(0);
     rounds.push(rounds.at(-1) ?? 0);
-    kinds.unshift(FACE.smooth);
-    kinds.push(FACE.smooth);
+    kinds.unshift(sewn?.start ? FACE.hidden : FACE.smooth);
+    kinds.push(finishKind);
   }
 
   const mesh = emptyMesh(stations.length, around);

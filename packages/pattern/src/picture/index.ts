@@ -20,13 +20,16 @@ export type Picture = {
  * 横は、正面が絵の右を向く。上は正面が絵の下、下は正面が絵の上
  */
 export const PICTURE_VIEWS = [
-  { label: 'FRONT', yaw: 0, pitch: 0 },
-  { label: 'SIDE FRONT>', yaw: -90, pitch: 0 },
-  { label: 'BACK', yaw: 180, pitch: 0 },
-  { label: 'TOP FRONTv', yaw: 0, pitch: 90 },
-  { label: 'BOTTOM FRONT^', yaw: 0, pitch: -90 },
-  { label: 'ANGLE', yaw: 35, pitch: 25 },
+  { name: 'front', label: 'FRONT', yaw: 0, pitch: 0 },
+  { name: 'side', label: 'SIDE FRONT>', yaw: -90, pitch: 0 },
+  { name: 'back', label: 'BACK', yaw: 180, pitch: 0 },
+  { name: 'top', label: 'TOP FRONTv', yaw: 0, pitch: 90 },
+  { name: 'bottom', label: 'BOTTOM FRONT^', yaw: 0, pitch: -90 },
+  { name: 'angle', label: 'ANGLE', yaw: 35, pitch: 25 },
 ] as const;
+export type PictureView = (typeof PICTURE_VIEWS)[number]['name'];
+export const isPictureView = (name: string): name is PictureView =>
+  PICTURE_VIEWS.some((view) => view.name === name);
 const COLUMNS = 3;
 
 /**
@@ -44,6 +47,8 @@ const EFFORT = {
    * それでも超えるなら描かない。ふつうの作品は 10〜20 万ほど
    */
   cell: { fine: 160, coarse: 100 },
+  /** 1 つの向きだけを描くときのこま。塗る広さは、6 こまの合計 (160 × 160 が 6 つ) より狭い */
+  alone: { fine: 360, coarse: 240 },
   pixels: 600_000,
 } as const;
 /** 1 色の明るさの段階。色が多ければ減らす (PNG のパレットは 256 色まで) */
@@ -73,7 +78,11 @@ const cameraOf = ({ yaw, pitch }: { yaw: number; pitch: number }): Camera => {
   const [cy, sy, cp, sp] = [Math.cos(y), Math.sin(y), Math.cos(p), Math.sin(p)];
   return { right: [cy, 0, -sy], up: [-sy * sp, cp, -cy * sp], toward: [sy * cp, sp, cy * cp] };
 };
-const CAMERAS = PICTURE_VIEWS.map((view) => ({ label: view.label, camera: cameraOf(view) }));
+const CAMERAS = PICTURE_VIEWS.map((view) => ({
+  name: view.name,
+  label: view.label,
+  camera: cameraOf(view),
+}));
 
 /** 暗い順。黒い糸でも陰が見えるように、明るい所を少し白くする */
 const shadesOf = (color: string, levels: number): number[] => {
@@ -153,12 +162,15 @@ const halfOf = ({ min, max }: { min: Vec3; max: Vec3 }): Vec3 => [
 /**
  * 組み立てた形を、6 つの向きから見た 1 枚の絵にする。1 目ずつは描かず、段の筋と、段 (と目) の糸の色を付ける。
  * 正面・横・背面・上・下の縮尺は同じ。大きい部品や付属品が重なりすぎて、手間が上限 (`EFFORT`) を超えるなら null。
- * 組み立てる手間は数えないので、呼ぶ側が先に上限を置く
+ * 組み立てる手間は数えないので、呼ぶ側が先に上限を置く。`view` を指定すると、その向きだけを大きく描く
  */
 export const drawPattern = (
   pattern: Pattern,
   assembly: Assembly = assemblePattern(pattern, { stitches: false }),
+  view?: PictureView,
 ): Picture | null => {
+  const cameras = CAMERAS.filter(({ name }) => view === undefined || name === view);
+  const columns = Math.min(COLUMNS, cameras.length);
   const { known, numberOf } = numberColors();
   const { placedPieces, placedAccessories } = placeAll(pattern, assembly, numberOf);
   const placed: Placed[] = [...placedPieces, ...placedAccessories];
@@ -174,17 +186,18 @@ export const drawPattern = (
   }
   const center: Vec3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
   const half = halfOf({ min, max });
-  const longest = Math.max(...half, 1e-3);
+  // 1 つの向きだけなら、その向きの幅と高さに合わせる
+  const longest = view === undefined ? Math.max(...half, 1e-3) : 1e-3;
   /** 1 mm が、こまの大きさの何倍か。斜めは箱の角がはみ出すので、その分だけ縮める */
-  const scales = CAMERAS.map(
+  const scales = cameras.map(
     ({ camera }) => 0.39 / Math.max(longest, reachOf(half, camera.right), reachOf(half, camera.up)),
   );
 
-  const { fine, coarse } = EFFORT.cell;
+  const { fine, coarse } = view === undefined ? EFFORT.cell : EFFORT.alone;
   let pixels = 0;
   for (const one of placed) {
     const own = halfOf(one);
-    CAMERAS.forEach(({ camera }, i) => {
+    cameras.forEach(({ camera }, i) => {
       const scale = 2 * fine * (scales[i] ?? 0);
       pixels += reachOf(own, camera.right) * reachOf(own, camera.up) * scale * scale;
     });
@@ -197,8 +210,8 @@ export const drawPattern = (
     ...FIXED.flat(),
     ...[...known.keys()].flatMap((color) => shadesOf(color, levels)),
   ]);
-  const width = cell * COLUMNS;
-  const height = cell * Math.ceil(CAMERAS.length / COLUMNS);
+  const width = cell * columns;
+  const height = cell * Math.ceil(cameras.length / columns);
   const stride = width + 1;
   const paper: Paper = {
     stride,
@@ -210,8 +223,8 @@ export const drawPattern = (
   const most = Math.max(0, ...placed.map(({ mesh }) => mesh.loops * mesh.around));
   const painter = createPainter(paper, cell, most);
   const dotSize = Math.round(cell / 100);
-  CAMERAS.forEach(({ label, camera }, i) => {
-    const [left, top] = [(i % COLUMNS) * cell, Math.floor(i / COLUMNS) * cell];
+  cameras.forEach(({ label, camera }, i) => {
+    const [left, top] = [(i % columns) * cell, Math.floor(i / columns) * cell];
     const scale = cell * (scales[i] ?? 0);
     const [x, y] = [dot(center, camera.right), dot(center, camera.up)];
     const groove = grooveOf(pattern.gauge.roundMm, scale);

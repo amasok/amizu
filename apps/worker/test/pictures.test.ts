@@ -148,6 +148,27 @@ describe('署名付き URL', () => {
     }
   });
 
+  it('view を付けると、その向きだけを大きく描く。決まった名前のほかは断る', async () => {
+    const url = await sign();
+    const seen = new Set<string>();
+    for (const view of ['front', 'side', 'back', 'top', 'bottom', 'angle']) {
+      const response = await server.fetch(`${url.pathname}${url.search}&view=${view}`);
+      expect(response.status).toBe(200);
+      const png = new Uint8Array(await response.arrayBuffer());
+      const { width, height } = await decode(png);
+      expect([width, height]).toEqual([360, 360]);
+      seen.add(png.toHex());
+    }
+    expect(seen.size).toBe(6);
+    for (const view of ['', 'FRONT', 'left', 'front&view=back', 'toString']) {
+      const response = await server.fetch(`${url.pathname}${url.search}&view=${view}`);
+      expect(await outcome(response)).toEqual([400, 'invalid_request']);
+    }
+    // 署名を先に確かめる
+    const unsigned = await server.fetch(`${url.pathname}?view=left`);
+    expect(await outcome(unsigned)).toEqual(FORBIDDEN);
+  });
+
   it('写真の署名と、互いに使い回せない', async () => {
     const photo = await a.addPhoto(work);
     const ofPhoto = new URL((await signPhotoUrl(SETTINGS, work.id, photo.id, server.time)) ?? '');
