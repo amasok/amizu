@@ -264,10 +264,8 @@ describe('乱数で作った、縁を縫い合わせる編み図', () => {
       const { parts, gauge } = build(seed);
       const pattern = parsed(parts, gauge);
       for (const { name } of PICTURE_VIEWS) {
-        expect(drawPattern(pattern, undefined, name), String(seed)).toMatchObject({
-          width: 360,
-          height: 360,
-        });
+        const width = drawPattern(pattern, undefined, name)?.width;
+        expect([360, 300, 240], String(seed)).toContain(width);
       }
     }
   });

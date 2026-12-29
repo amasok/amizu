@@ -84,6 +84,19 @@ describe('付ける段の警告', () => {
     expect(warning).toContain('b・b');
   });
 
+  it.each([
+    ['前に足した', [5], [3, 5]],
+    ['前を消した', [3, 5], [5]],
+    ['並べ替えただけ', [3, 5], [5, 3]],
+    ['片方だけ直した', [3, 5], [3, 6]],
+  ])('%s ときは、直していない段が残るので警告する', (_, old, rounds) => {
+    expect(movedPlacements(pattern(10, at(...old)), pattern(11, at(...rounds)))).toHaveLength(1);
+  });
+
+  it('続いた段に付くものを、1 段ずつ動かしたときは警告しない', () => {
+    expect(movedPlacements(pattern(10, at(5, 6)), pattern(11, at(6, 7)))).toEqual([]);
+  });
+
   it('前の版がないときと、段の数が同じときは、警告しない', () => {
     expect(movedPlacements(null, pattern(11, at(5)))).toEqual([]);
     expect(movedPlacements(pattern(10, at(5)), pattern(10, at(5)))).toEqual([]);

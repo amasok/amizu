@@ -216,6 +216,48 @@ describe('縁どうしの縫い合わせ', () => {
     expect(body ?? 0).toBeGreaterThan((base ?? 0) + (mat.shapes[0]?.thickness ?? 0));
   });
 
+  it('縫い合わせて上がった底にも、部品が離れずに付く', () => {
+    for (const placements of [
+      [{ to: 'base', round: 1, angle: 0, tilt: 5 }],
+      [
+        { to: 'base', round: 1, angle: 0 },
+        { to: 'base', round: 2, angle: 0 },
+      ],
+    ]) {
+      const assembly = assemblePattern(
+        parsed([
+          part('body', 'R', [...DOME, hills], TOP),
+          part('base', 'G', DISC, at('body', 13)),
+          part('post', 'R', [...grow(3), ...plain(6, 18)], { placements }),
+        ]),
+      );
+      const center = rimOf(assembly, 'base', 'start')[0]?.[1] ?? 0;
+      const anchor = assembly.pieces.find((one) => one.part === 'post')?.anchor;
+      expect(anchor?.[1]).toBeCloseTo(center, 4);
+    }
+  });
+
+  it('1 本の縁に沿わせるのは 1 組だけ。部品の並び順によらず、縫い合わせた縁は離れない', () => {
+    const body = part('body', 'R', [...DOME, hills], TOP);
+    const mid = part('mid', 'G', [...DOME, hills], {
+      placements: [{ to: 'body', round: 13, angle: 0 }],
+    });
+    const cap = part('cap', 'G', DISC, at('mid', 13));
+    for (const [parts, pair] of [
+      [
+        [body, cap, mid],
+        ['mid', 'cap'],
+      ],
+      [
+        [body, mid, cap],
+        ['body', 'mid'],
+      ],
+    ] as const) {
+      const assembly = assemblePattern(parsed([...parts]));
+      expect(gapOf(rimOf(assembly, pair[0]), rimOf(assembly, pair[1]))).toBeLessThan(0.4);
+    }
+  });
+
   it('1 目ずつの置き方も、縫い合わせた縁に沿う。寸法は輪郭だけのときと同じ', () => {
     const pattern = bell([hills], DISC);
     const [full, light] = [assemblePattern(pattern), assemblePattern(pattern, { stitches: false })];
@@ -259,9 +301,9 @@ describe('縁どうしの縫い合わせ', () => {
 
 describe('縫い合わせた縁の絵', () => {
   /** 1 つの向きの絵を読み、緑と赤の点を数える */
-  const count = (view: string) => {
+  const count = (view: string, pattern = bell([hills], DISC)) => {
     if (!isPictureView(view)) throw new Error('ない向き');
-    const picture = drawPattern(bell([hills], DISC), undefined, view);
+    const picture = drawPattern(pattern, undefined, view);
     if (picture === null) throw new Error('描けない');
     const { width, height, rows, palette } = picture;
     let [red, green, back] = [0, 0, 0];
@@ -284,6 +326,43 @@ describe('縫い合わせた縁の絵', () => {
     expect(bottom.red).toBeLessThan(0.002 * bottom.green);
     const front = count('front');
     expect(front.green).toBeLessThan(0.08 * front.red);
+  });
+
+  it('底に穴があれば、そこから胴の内側が見える', () => {
+    const ring = { start: { type: 'chain-ring', count: 18 } };
+    const rounds = [[sc(24)], [times(6, sc(3), { st: 'inc' })], hills];
+    const pattern = parsed([
+      part('body', 'R', [...DOME, hills], TOP),
+      part('base', 'G', rounds, { ...ring, ...at('body', 13) }),
+    ]);
+    const picture = drawPattern(pattern, undefined, 'bottom');
+    const { width = 0, rows, palette } = picture ?? {};
+    const color = rows?.[(width / 2) * (width + 1) + width / 2 + 1] ?? 0;
+    const [r = 0, g = 0] = palette?.subarray(color * 3, color * 3 + 2) ?? [];
+    expect(color).not.toBe(0);
+    expect(r).toBeGreaterThan(1.6 * g);
+  });
+
+  it('6 こまで描ける編み図は、どの向きだけでも描ける。重なりが多ければ小さくする', () => {
+    const tower = Array.from({ length: 17 }, (_, i) =>
+      part(`p${String(i)}`, 'R', [...grow(5), ...plain(6, 30)], {
+        ...(i === 0 ? TOP : { placements: [{ to: `p${String(i - 1)}`, round: 1, angle: 0 }] }),
+      }),
+    );
+    const row = Array.from({ length: 40 }, (_, i) =>
+      part(`p${String(i)}`, 'R', [...grow(5), ...plain(4, 30)]),
+    );
+    for (const [parts, view] of [
+      [tower, 'top'],
+      [row, 'side'],
+    ] as const) {
+      const pattern = parsed([...parts]);
+      expect(drawPattern(pattern)).not.toBeNull();
+      expect(drawPattern(pattern, undefined, view)).toMatchObject({ width: 240 });
+      for (const { name } of PICTURE_VIEWS) {
+        expect(drawPattern(pattern, undefined, name)).not.toBeNull();
+      }
+    }
   });
 
   it('向きを指定すると、その向きだけを大きく描く。塗る広さは 6 こまより狭い', () => {

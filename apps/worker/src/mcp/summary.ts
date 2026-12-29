@@ -120,7 +120,11 @@ export function movedPlacements(before: Pattern | null, after: Pattern): string[
       .filter(([key, item]) => {
         const earlier = known.get(key);
         const old = earlier === undefined ? [] : roundsOf(earlier, id);
-        return roundsOf(item, id).some((round, i) => old[i] === round);
+        const rounds = roundsOf(item, id);
+        // 数か並びが変わったときは、どれとどれが同じものか決められないので、残っている番号で見る
+        const isMatched =
+          rounds.length === old.length && !isSame(rounds.toSorted(), old.toSorted());
+        return rounds.some((round, i) => (isMatched ? old[i] === round : old.includes(round)));
       })
       .map(([, item]) => item.id);
     if (attached.length === 0) return [];
@@ -129,6 +133,9 @@ export function movedPlacements(before: Pattern | null, after: Pattern): string[
     ];
   });
 }
+
+const isSame = (a: readonly number[], b: readonly number[]) =>
+  a.every((value, i) => value === b[i]);
 
 /** 部品と付属品。ID は、部品と付属品で重なってもよい */
 const itemsOf = ({ parts, accessories }: Pattern) => [

@@ -47,8 +47,12 @@ const EFFORT = {
    * それでも超えるなら描かない。ふつうの作品は 10〜20 万ほど
    */
   cell: { fine: 160, coarse: 100 },
-  /** 1 つの向きだけを描くときのこま。塗る広さは、6 こまの合計 (160 × 160 が 6 つ) より狭い */
-  alone: { fine: 360, coarse: 240 },
+  /**
+   * 1 つの向きだけを描くときのこま。塗る広さが 6 こまの絵か `alonePixels` を超えない、いちばん大きいもの。
+   * 点を回す手間と線を引く手間が 1 こま分で済むので、ここまでなら 6 こまの絵より軽い
+   */
+  alone: [360, 300, 240],
+  alonePixels: 170_000,
   pixels: 600_000,
 } as const;
 /** 1 色の明るさの段階。色が多ければ減らす (PNG のパレットは 256 色まで) */
@@ -187,23 +191,33 @@ export const drawPattern = (
   const center: Vec3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
   const half = halfOf({ min, max });
   // 1 つの向きだけなら、その向きの幅と高さに合わせる
-  const longest = view === undefined ? Math.max(...half, 1e-3) : 1e-3;
+  const longest = Math.max(...half, 1e-3);
   /** 1 mm が、こまの大きさの何倍か。斜めは箱の角がはみ出すので、その分だけ縮める */
-  const scales = cameras.map(
-    ({ camera }) => 0.39 / Math.max(longest, reachOf(half, camera.right), reachOf(half, camera.up)),
-  );
+  const scaleOf = ({ right, up }: Camera, least: number) =>
+    0.39 / Math.max(least, reachOf(half, right), reachOf(half, up));
+  const halves = placed.map(halfOf);
+  /** 塗る広さの見積もり (ピクセル) */
+  const paintOf = ({ right, up }: Camera, scale: number) =>
+    halves.reduce((sum, own) => sum + reachOf(own, right) * reachOf(own, up), 0) * (2 * scale) ** 2;
 
-  const { fine, coarse } = view === undefined ? EFFORT.cell : EFFORT.alone;
-  let pixels = 0;
-  for (const one of placed) {
-    const own = halfOf(one);
-    cameras.forEach(({ camera }, i) => {
-      const scale = 2 * fine * (scales[i] ?? 0);
-      pixels += reachOf(own, camera.right) * reachOf(own, camera.up) * scale * scale;
-    });
+  const { fine, coarse } = EFFORT.cell;
+  const pixels = CAMERAS.reduce(
+    (sum, { camera }) => sum + paintOf(camera, fine * scaleOf(camera, longest)),
+    0,
+  );
+  let cell: number = pixels > EFFORT.pixels ? coarse : fine;
+  const budget = pixels * (cell / fine) ** 2;
+  if (budget > EFFORT.pixels) return null;
+  let scales = cameras.map(({ camera }) => scaleOf(camera, longest));
+  const [first] = cameras;
+  if (view !== undefined && first !== undefined) {
+    const most = Math.max(budget, EFFORT.alonePixels);
+    // いちばん小さいこまでも超えるなら、こまの中で縮める
+    const scale = scaleOf(first.camera, 1e-3);
+    const paint = (size: number) => paintOf(first.camera, size * scale);
+    cell = EFFORT.alone.find((size) => paint(size) <= most) ?? EFFORT.alone[2];
+    scales = [scale * Math.min(1, Math.sqrt(most / Math.max(paint(cell), 1)))];
   }
-  const cell = pixels > EFFORT.pixels ? coarse : fine;
-  if (pixels * (cell / fine) ** 2 > EFFORT.pixels) return null;
 
   const levels = Math.min(LEVELS, Math.floor((256 - FIXED.length) / known.size));
   const palette = Uint8Array.from([

@@ -58,8 +58,11 @@ export type Skin = {
 
 export type Size = { height: number; width: number; depth: number };
 
-/** 相手の縁と 1 本に縫い合わせた端。口は見えない */
-export type Sewn = { start: boolean; finish: boolean };
+/**
+ * 相手の縁と 1 本に縫い合わせた端。`closed` なら相手の面がふさぐ。
+ * `hollow` は、相手の反対の端に穴があり、そこから中が見える
+ */
+export type Sewn = Partial<Record<'start' | 'finish', 'closed' | 'hollow'>>;
 
 type Common = {
   part: string;

@@ -63,6 +63,7 @@ export const openEnds = (
   const wide = Math.max(...rings.map(({ radius }) => radius));
   const limit = (stuffing === 'none' ? 0.02 : OPEN) * wide;
   const isOpen = (end: 'start' | 'finish') => {
+    if (sewn?.[end] === 'hollow') return true;
     // 相手に縫い付けた端は、外から見えない
     const isSewn =
       placements.length > 0 && placements.every(({ attach = 'finish' }) => attach === end);
@@ -141,7 +142,9 @@ const tubeMesh = (
     out: 0,
     up,
   });
-  const finishKind = sewn?.finish ? FACE.hidden : FACE.smooth;
+  const [startKind, finishKind] = [sewn?.start, sewn?.finish].map((seam) =>
+    seam ? FACE.hidden : FACE.smooth,
+  ) as [number, number];
   if (open.start || open.finish) {
     // 口が見える部品は、内側の面と縁も張る
     const inner = outer.map((station): Station => ({
@@ -157,14 +160,14 @@ const tubeMesh = (
     if (open.start && outer[0]) {
       stations.push(outer[0]);
       rounds.push(0);
-      kinds.push(FACE.smooth);
+      kinds.push(startKind);
     }
   } else {
     stations.unshift(cap(outer[0], -1));
     stations.push(cap(outer[last], 1));
     rounds.unshift(0);
     rounds.push(rounds.at(-1) ?? 0);
-    kinds.unshift(sewn?.start ? FACE.hidden : FACE.smooth);
+    kinds.unshift(startKind);
     kinds.push(finishKind);
   }
 
