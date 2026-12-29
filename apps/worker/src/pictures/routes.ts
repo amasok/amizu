@@ -1,4 +1,4 @@
-import { drawPattern, encodePng, type Pattern } from '@amizu/pattern';
+import { drawPattern, encodePng, isPictureView, type Pattern } from '@amizu/pattern';
 import { Hono } from 'hono';
 import { failure } from '../app/failure.ts';
 import { limitRate } from '../app/guards.ts';
@@ -22,6 +22,13 @@ export function signedPicturesRoutes(now: () => number) {
         ? next()
         : failure(c, 403, 'forbidden');
     },
+    // `view` は同じ版の見え方なので、署名には入れない
+    async (c, next) => {
+      const views = c.req.queries('view') ?? [];
+      return views.length > 1 || !views.every(isPictureView)
+        ? failure(c, 400, 'invalid_request')
+        : next();
+    },
     // 写真と違い、描くたびに CPU を使うので、同じ URL をくり返し開く数を抑える
     limitRate(({ MCP_CLIENT_LIMITER }) => MCP_CLIENT_LIMITER),
     async (c) => {
@@ -30,7 +37,14 @@ export function signedPicturesRoutes(now: () => number) {
       if (text === null) return failure(c, 404, 'not_found');
       // 保存してあるのは `parsePattern` を通った編み図だけなので、確かめ直さない
       const pattern = JSON.parse(text) as Pattern;
-      const picture = canDraw(pattern) ? drawPattern(pattern) : null;
+      const view = c.req.query('view');
+      const picture = canDraw(pattern)
+        ? drawPattern(
+            pattern,
+            undefined,
+            view !== undefined && isPictureView(view) ? view : undefined,
+          )
+        : null;
       if (!picture) return failure(c, 413, 'payload_too_large');
       return c.body(encodePng(picture), 200, { 'Content-Type': 'image/png' });
     },
