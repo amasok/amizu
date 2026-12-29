@@ -161,19 +161,20 @@ describe('JPEG の大きさ', () => {
 describe('比率', () => {
   const size = { width: 1000, height: 2000 };
   const body = { size, top: at(0.5, 0.1), bottom: at(0.5, 0.6) };
-  const all = {
-    ...body,
+  const points = {
+    top: body.top,
+    bottom: body.bottom,
     left: at(0.1, 0.48),
     right: at(0.9, 0.52),
     leftEye: at(0.4, 0.2),
     rightEye: at(0.6, 0.2),
     neck: at(0.5, 0.35),
   };
+  const all = { size, ...points };
   const none = { heightMm: null, widthMm: null, depthMm: null };
 
   it('縦横の画素数を入れて計算し、記録された高さで mm にする', () => {
     const work = { size: { ...none, heightMm: 120 }, target: null };
-    const { size: _, ...points } = all;
     expect(describeMarks({ view: 'front', marks: all }, work)).toEqual({
       points,
       ratiosToHeight: {
@@ -212,8 +213,7 @@ describe('比率', () => {
       describeMarks({ view: 'front', marks: { ...body, leftEye: at(0.4, 0.2), left: at(0, 0) } })
         ?.ratiosToHeight,
     ).toEqual({ eyesFromBottom: 0.8 });
-    const { top: _, ...topless } = all;
-    const found = describeMarks({ view: 'front', marks: topless });
+    const found = describeMarks({ view: 'front', marks: { ...all, top: undefined } });
     expect(found).not.toHaveProperty('ratiosToHeight');
     expect(found?.eyeGapToWidth).toBe(0.25);
   });

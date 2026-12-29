@@ -45,8 +45,8 @@ async function saved(page: Page): Promise<PhotoMarks> {
   return ((await response.json()) as Work).photos[0]?.marks ?? {};
 }
 const near = (x: number, y: number) => ({
-  x: expect.closeTo(x, 2) as number,
-  y: expect.closeTo(y, 2) as number,
+  x: expect.closeTo(x, 2) as unknown,
+  y: expect.closeTo(y, 2) as unknown,
 });
 
 test('印を順に付ける → 直す → 保存 → 写真の画面と圏外で見る', async ({ page, context }) => {
