@@ -91,6 +91,21 @@ export function cleanJpeg(input: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffe
   }
 }
 
+/** `cleanJpeg` を通した JPEG の、幅と高さ (px)。頭のほうだけを渡してよい。見つからなければ null */
+export function jpegSize(bytes: Uint8Array): { width: number; height: number } | null {
+  const at = (index: number) => bytes[index] ?? 0;
+  const pair = (index: number) => (at(index) << 8) | at(index + 1);
+  let start = 2;
+  while (start + 9 <= bytes.length && at(start) === 0xff && at(start + 1) !== SOS) {
+    if (isFrame(at(start + 1))) {
+      const [height, width] = [pair(start + 5), pair(start + 7)];
+      return width > 0 && height > 0 ? { width, height } : null;
+    }
+    start += 2 + pair(start + 2);
+  }
+  return null;
+}
+
 /** `from` から続く絵のデータの、次の印の場所。なければ -1 */
 function endOfScan(bytes: Uint8Array, from: number): number {
   // indexOf は呼ぶたびに時間がかかり、0xFF の多い絵で遅くなるので、1 バイトずつ見る

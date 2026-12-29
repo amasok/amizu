@@ -4,6 +4,7 @@ import { ConnectAgent } from './connect-agent.tsx';
 import { FixPage } from './fix-page.tsx';
 import { Header, Link } from './parts.tsx';
 import { usePath } from './path.ts';
+import { MarkPhoto } from './mark-photo.tsx';
 import { PhotoViewer } from './photo-viewer.tsx';
 import { Settings, SettingsPasskey } from './settings.tsx';
 import { SignInGate } from './sign-in-gate.tsx';
@@ -14,7 +15,7 @@ import { WorkList } from './work-list.tsx';
 import { loadPrint, WithModule } from './with-module.tsx';
 
 const NEW = /^\/works\/new(\/details)?$/;
-const WORK = /^\/works\/([0-9a-f-]+)(?:\/(edit)(\/details)?|\/photos\/([0-9a-f-]+))?$/;
+const WORK = /^\/works\/([0-9a-f-]+)(?:\/(edit)(\/details)?|\/photos\/([0-9a-f-]+)(\/marks)?)?$/;
 /** 作品の編み図。`versions/<番号>` は、その版だけを見る。直してほしい所 (`fix`) は、版を取り違えないように、いつも番号を付ける */
 const PATTERN =
   /^\/works\/([0-9a-f-]+)\/(?:(pattern)|(versions)|(?:versions\/([1-9][0-9]{0,5})(?:\/(3d|compare|fix|materials|print))?)|(3d|compare|materials|print))$/;
@@ -34,9 +35,10 @@ function Page() {
   // 「くわしく」へ移っても、同じ部品のままにして、入力を保つ
   const create = NEW.exec(path);
   if (create) return <NewWork details={create[1] !== undefined} />;
-  const [, id, edit, details, photoId] = WORK.exec(path) ?? [];
+  const [, id, edit, details, photoId, marks] = WORK.exec(path) ?? [];
   if (id !== undefined) {
     if (edit) return <EditWork key={id} id={id} details={details !== undefined} />;
+    if (photoId && marks) return <MarkPhoto key={path} workId={id} photoId={photoId} />;
     if (photoId) return <PhotoViewer key={id} workId={id} photoId={photoId} />;
     return <WorkDetail key={id} id={id} tab="work" />;
   }

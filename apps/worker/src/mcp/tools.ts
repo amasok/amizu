@@ -3,6 +3,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { signPhotoUrl } from '../photos/signed-url.ts';
 import { instructionsFor } from './guide.ts';
+import { describeMarks } from './photo-marks.ts';
 import { PATTERN_READERS, PATTERN_WRITERS } from './pattern-tools.ts';
 import { json, NOT_FOUND, problem, STRICT } from './results.ts';
 import { defineTool, type Tool, type ToolContext } from './tool.ts';
@@ -39,12 +40,17 @@ const TOO_MANY_LISTS = problem(
 const TOO_LARGE = problem('大きすぎて画像では返せません。get_work の url から読んでください。');
 
 async function withUrls(work: Work, { signing, now }: ToolContext) {
-  const withUrl = async (photo: Photo) => ({
-    ...photo,
-    url: await signPhotoUrl(signing, work.id, photo.id, now()),
-  });
+  const withUrl = async (photo: Photo) => {
+    const { marks: placed, ...rest } = photo;
+    const marks = describeMarks({ view: photo.view, marks: placed }, work);
+    const url = await signPhotoUrl(signing, work.id, photo.id, now());
+    return { ...rest, url, ...(marks && { marks }) };
+  };
   return { ...work, photos: await Promise.all(work.photos.map(withUrl)) };
 }
+
+const MARKS_GUIDE =
+  ' 写真に人が付けた印があれば marks に入る。points は絵の左上を (0, 0)、右下を (1, 1) とした位置で、left・right は写真を見る人から見た側。ratiosToHeight は本体の高さ (top から bottom) を 1 とした比率、mm はそれを記録された高さに当てはめた長さ。width はいちばん太い所の幅 (側面の写真では奥行き)、名前が FromBottom で終わるものは下からの高さ、neck は首やくびれ。';
 
 const READERS: Tool[] = [
   defineTool(
@@ -68,7 +74,8 @@ const READERS: Tool[] = [
     {
       title: '作品の詳細',
       description:
-        '作品の寸法・糸・ゲージ・メモと、写真の一覧、編み図のいちばん新しい版の番号と日時を返す。写真の url は、15 分だけログインなしで読める。',
+        '作品の寸法・糸・ゲージ・メモと、写真の一覧、編み図のいちばん新しい版の番号と日時を返す。写真の url は、15 分だけログインなしで読める。' +
+        MARKS_GUIDE,
       inputSchema: WORK_INPUT,
       annotations,
     },
@@ -82,7 +89,8 @@ const READERS: Tool[] = [
     'get_photo',
     {
       title: '写真',
-      description: '写真 1 枚を画像 (JPEG) で返す。url を開けないときに使う。',
+      description:
+        '写真 1 枚を画像 (JPEG) で返す。url を開けないときに使う。印があれば、marks を get_work と同じ形で付ける (mm は出さない)。',
       inputSchema: PHOTO_INPUT,
       annotations,
     },
@@ -94,7 +102,14 @@ const READERS: Tool[] = [
         return TOO_LARGE;
       }
       const data = new Uint8Array(await photo.arrayBuffer()).toBase64();
-      return { content: [{ type: 'image', data, mimeType: 'image/jpeg' }] };
+      const details = await photos.find(workId, photoId);
+      const marks = details && describeMarks(details);
+      return {
+        content: [
+          { type: 'image', data, mimeType: 'image/jpeg' },
+          ...(marks ? json({ marks }).content : []),
+        ],
+      };
     },
   ),
 

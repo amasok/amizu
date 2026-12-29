@@ -1,4 +1,10 @@
-import { type Photo, photoDetailsSchema, photoIdSchema, photoViewSchema } from '@amizu/contract';
+import {
+  changeMarksSchema,
+  type Photo,
+  photoDetailsSchema,
+  photoIdSchema,
+  photoViewSchema,
+} from '@amizu/contract';
 import { type Context, Hono } from 'hono';
 import { failure, read, refused } from '../app/failure.ts';
 import type { SignedInEnv } from '../app/signed-in.ts';
@@ -32,6 +38,14 @@ export function photosRoutes() {
     if (!details) return failure(c, 400, 'invalid_request');
     const { workId, id } = c.req.param();
     return answer(c, await c.var.photos.describe(workId, id, details));
+  });
+
+  // 方向とメモとは道を分ける。印を知らない前の画面が、方向を直しても、印は消えない
+  app.patch(`${path}/marks`, async (c) => {
+    const changes = await read(c, changeMarksSchema);
+    if (!changes) return failure(c, 400, 'invalid_request');
+    const { workId, id } = c.req.param();
+    return answer(c, await c.var.photos.mark(workId, id, changes));
   });
 
   app.delete(path, async (c) => {

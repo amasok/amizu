@@ -74,8 +74,8 @@ describe('写真', () => {
     const { id } = await a.addPhoto(work);
     const details = { view: 'top', note: '定規と一緒に' };
     const response = await a.send('PATCH', path(work, id), details);
-    expect(await response.json()).toEqual({ id, ...details });
-    expect(await photosOf(a, work)).toEqual([{ id, ...details }]);
+    expect(await response.json()).toEqual({ id, ...details, marks: {} });
+    expect(await photosOf(a, work)).toEqual([{ id, ...details, marks: {} }]);
     for (const wrong of [
       { view: 'top' },
       { ...details, view: 'x' },
@@ -190,6 +190,11 @@ describe('権限', () => {
     ['足す', (person, work) => person.upload(work)],
     ['同じ ID で送る', (person, work, id) => person.upload(work, { id })],
     ['直す', (person, work, id) => person.send('PATCH', path(work, id), { view: 'top', note: '' })],
+    [
+      '印を付ける',
+      (person, work, id) =>
+        person.send('PATCH', `${path(work, id)}/marks`, { top: { x: 0.5, y: 0 } }),
+    ],
     ['外す', (person, work, id) => person.send('DELETE', path(work, id))],
   ];
 

@@ -10,6 +10,8 @@ export function Photo(props: {
   className?: string;
   /** 見える所に近づいてから読む */
   lazy?: boolean;
+  /** 読み終えた写真の、もとの大きさ (px) */
+  onSize?: (size: { width: number; height: number }) => void;
 }) {
   const { workId, id, lazy = false } = props;
   const { round, retry, isOffline } = useConnection();
@@ -70,6 +72,9 @@ export function Photo(props: {
       className={props.className}
       alt={props.alt}
       {...(isReady && { src: shown.url ?? '' })}
+      onLoad={({ currentTarget: { naturalWidth: width, naturalHeight: height } }) => {
+        props.onSize?.({ width, height });
+      }}
       onError={() => {
         const show = (url: string | null) => {
           setShown({ id, url });

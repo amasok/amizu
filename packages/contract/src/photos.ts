@@ -22,5 +22,67 @@ export const photoDetailsSchema = z.strictObject({
 });
 export type PhotoDetails = z.output<typeof photoDetailsSchema>;
 
-export const photoSchema = z.object({ id: z.string(), ...photoDetailsSchema.shape });
+/**
+ * 写真に付ける印の種類。画面では、この順に押してもらう。1 枚に、種類ごとに 1 つまで。
+ * 左と右は、どれも写真を見る人から見た側
+ */
+export const MARK_KINDS = [
+  'top',
+  'bottom',
+  'left',
+  'right',
+  'leftEye',
+  'rightEye',
+  'neck',
+] as const;
+export type MarkKind = (typeof MARK_KINDS)[number];
+
+/** 絵の幅か高さを 1 とした位置。長い辺が 2,048 px なので、4 桁あれば 1 px まで表せる */
+const position = z
+  .number()
+  .min(0)
+  .max(1)
+  .transform((value) => Math.round(value * 10_000) / 10_000);
+/** 絵の左上が (0, 0)、右下が (1, 1) */
+export const markPointSchema = z.strictObject({ x: position, y: position });
+export type MarkPoint = z.output<typeof markPointSchema>;
+
+const markPoints = z.object({
+  top: markPointSchema,
+  bottom: markPointSchema,
+  left: markPointSchema,
+  right: markPointSchema,
+  leftEye: markPointSchema,
+  rightEye: markPointSchema,
+  neck: markPointSchema,
+} satisfies Record<MarkKind, typeof markPointSchema>);
+
+/** 読むときは、知らない種類を無視する。種類を足した後も、前の画面が動くようにするため */
+export const photoMarksSchema = markPoints.partial().extend({
+  /** 絵の画素数。比率の計算に要る。印を付けたときに、サーバーが JPEG から読む */
+  size: z.object({ width: z.int().min(1), height: z.int().min(1) }).optional(),
+});
+export type PhotoMarks = z.output<typeof photoMarksSchema>;
+
+const change = markPointSchema.nullable().optional();
+/** 印の変更。書いた種類だけを直し、null なら消す。書かなかった種類は、そのまま残る */
+export const changeMarksSchema = z
+  .strictObject({
+    top: change,
+    bottom: change,
+    left: change,
+    right: change,
+    leftEye: change,
+    rightEye: change,
+    neck: change,
+  } satisfies Record<MarkKind, typeof change>)
+  .refine((marks) => Object.values(marks).some((point) => point !== undefined));
+export type ChangeMarks = z.output<typeof changeMarksSchema>;
+
+export const photoSchema = z.object({
+  id: z.string(),
+  ...photoDetailsSchema.shape,
+  // 印ができる前に端末に残した控えには、入っていない
+  marks: photoMarksSchema.default({}),
+});
 export type Photo = z.infer<typeof photoSchema>;

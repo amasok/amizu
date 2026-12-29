@@ -39,12 +39,15 @@ it('書く前に数えた行が、実際に書いた行と同じになる。読�
   expect(
     await rowsOf(() => b.send('PATCH', photo, { view: 'side', note: '定規と一緒に' })),
   ).toEqual(same(2));
+  const marks = { top: { x: 0.5, y: 0.1 } };
+  expect(await rowsOf(() => b.send('PATCH', `${photo}/marks`, marks))).toEqual(same(2));
 
   for (const action of [
     () => a.send('GET'),
     () => a.send('GET', `/${work.id}`),
     () => a.send('GET', photo),
     () => a.upload(work, { id }),
+    () => a.send('PATCH', `${photo}/marks`, {}),
     () => a.upload(work, { content: new Uint8Array(3) }),
     () => a.send('PUT', `/${work.id}`, edit(work)),
     () => b.send('DELETE', `/${work.id}`),
