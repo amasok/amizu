@@ -107,7 +107,7 @@ jobs:
       # Worker の秘密の値 (secrets.required) が 1 つでも足りなければ、ここで失敗する
       - name: Deploy
         working-directory: apps/worker
-        run: npx --no-install wrangler deploy --config wrangler.deploy.json --env "$DEPLOY_ENVIRONMENT" --var "APP_VERSION:$APP_VERSION"
+        run: ../../tools/deploy/deploy.sh
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
