@@ -1,6 +1,7 @@
 import { type Photo, photoIdSchema, type Scope, statusSchema, type Work } from '@amizu/contract';
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { jpegSize } from '../photos/clean-jpeg.ts';
 import { signPhotoUrl } from '../photos/signed-url.ts';
 import { instructionsFor } from './guide.ts';
 import { describeMarks } from './photo-marks.ts';
@@ -90,7 +91,7 @@ const READERS: Tool[] = [
     {
       title: '写真',
       description:
-        '写真 1 枚を画像 (JPEG) で返す。url を開けないときに使う。印があれば、marks を get_work と同じ形で付ける (mm は出さない)。',
+        '写真 1 枚を画像 (JPEG) で返す。url を開けないときに使う。size は画素数。印があれば、marks を get_work と同じ形で付ける (mm は出さない)。',
       inputSchema: PHOTO_INPUT,
       annotations,
     },
@@ -101,13 +102,16 @@ const READERS: Tool[] = [
         await photo.body.cancel();
         return TOO_LARGE;
       }
-      const data = new Uint8Array(await photo.arrayBuffer()).toBase64();
+      const bytes = new Uint8Array(await photo.arrayBuffer());
+      const size = jpegSize(bytes);
       const details = await photos.find(workId, photoId);
       const marks = details && describeMarks(details);
       return {
         content: [
-          { type: 'image', data, mimeType: 'image/jpeg' },
-          ...(marks ? json({ marks }).content : []),
+          { type: 'image', data: bytes.toBase64(), mimeType: 'image/jpeg' },
+          ...(size || marks
+            ? json({ ...(size && { size }), ...(marks && { marks }) }).content
+            : []),
         ],
       };
     },

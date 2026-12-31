@@ -86,10 +86,17 @@ export function buriedParts(
   });
 }
 
+const BY_LENGTH = '縫い付けて隠れる長さ (calculated.parts の hidden) と段数を見直してください';
+/** 比べた差は縮尺によらない。高さだけを合わせようとすると、写真と合っている部品まで変えてしまう */
+const BY_PHOTO =
+  '高さだけを合わせるために段を変えず、comparison の differences と opposite を、土台に近い部品から直してください。しっぽや耳などの飾りの段では合わせません。写真との差がなくなっても高さが違えば、目安で決めたゲージを見直してください';
+
 /** 登録の高さと、計算した高さの差。登録がないか、作品全体を計算していなければ null */
 export function checkHeight(
   heights: Parameters<typeof registeredHeight>[0],
   size: PartShape['size'] | null,
+  /** 写真の枠と比べた結果があるか */
+  isCompared = false,
 ): { heightCheck: HeightCheck; warnings: string[] } | null {
   const known = registeredHeight(heights);
   if (known === null || size === null) return null;
@@ -101,7 +108,7 @@ export function checkHeight(
   if (gap <= Math.max(LIMITS.height.mm, LIMITS.height.share * registered)) {
     return { heightCheck, warnings: [] };
   }
-  const warning = `計算した高さは、登録の高さより ${String(gap)} mm ${difference < 0 ? '低い' : '高い'}です。縫い付けて隠れる長さ (calculated.parts の hidden) と段数を見直してください。登録の高さが、ひもや金具などの付属品を含むこともあります`;
+  const warning = `計算した高さは、登録の高さより ${String(gap)} mm ${difference < 0 ? '低い' : '高い'}です。${isCompared ? BY_PHOTO : BY_LENGTH}。登録の高さが、ひもや金具などの付属品を含むこともあります`;
   return { heightCheck, warnings: [warning] };
 }
 interface HeightCheck {

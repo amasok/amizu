@@ -24,3 +24,4 @@ export {
 } from './schema.ts';
 export * from './shape3d/index.ts';
 export * from './picture/index.ts';
+export * from './picture/photo.ts';

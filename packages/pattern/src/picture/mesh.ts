@@ -1,4 +1,5 @@
-import type { Accessory, Op, Part } from '../schema.ts';
+import type { Accessory, Op, Part, Pattern } from '../schema.ts';
+import type { Assembly } from '../shape3d/assemble.ts';
 import { ringFacing, ringPoint, rowPoint, seamOf, type PartShape } from '../shape3d/part.ts';
 import type { Ring } from '../shape3d/profile.ts';
 
@@ -92,6 +93,36 @@ export const partMesh = (
       : sheetMesh(shape, picks, around);
   paint(built, part, shape.form === 'tube', colorOf);
   return built.mesh;
+};
+
+/** 面の細かさ。CPU 時間に収めるため、面が多ければ粗くする */
+const DETAIL = {
+  /** 部品の輪を何角形で描くか。面の数が `faces` を超えなければ、細かいほうを使う */
+  around: [24, 16, 12, 8],
+  faces: 6_000,
+  /** いちばん粗い輪でもこれを超えるなら、段をまとめる */
+  mostFaces: 10_000,
+} as const;
+
+/** `shapes` と同じ順の、部品ごとの面 */
+export const partMeshes = (
+  pattern: Pattern,
+  { shapes, pieces }: Pick<Assembly, 'shapes' | 'pieces'>,
+  colorOf: (yarn: string) => number,
+): (Mesh | undefined)[] => {
+  const bands = shapes.map((shape, i) => {
+    const part = pattern.parts[i];
+    if (part === undefined) return 0;
+    const { start, finish } = openEnds(part, shape);
+    return part.rounds.length * (start || finish ? 2 : 1) * finenessOf(shape);
+  });
+  const total = pieces.reduce((sum, { shape }) => sum + (bands[shape] ?? 0), 0);
+  const around = DETAIL.around.find((sides) => sides * total <= DETAIL.faces) ?? 8;
+  const stride = Math.max(1, Math.ceil((around * total) / DETAIL.mostFaces));
+  return shapes.map((shape, i) => {
+    const part = pattern.parts[i];
+    return part && partMesh(part, shape, { around: around * finenessOf(shape), stride }, colorOf);
+  });
 };
 
 const emptyMesh = (loops: number, around: number): Mesh => ({

@@ -1,5 +1,6 @@
 import { photoIdSchema, saveVersionSchema, type Status, VERSION_LIMITS } from '@amizu/contract';
 import {
+  type Assembly,
   drawPattern,
   encodePng,
   generateRounds,
@@ -14,6 +15,7 @@ import type { patternStore } from '../patterns/store.ts';
 import { signPictureUrl } from '../photos/signed-url.ts';
 import { applyChanges, type Change, changeSchema, MAX_CHANGES } from './changes.ts';
 import { EXAMPLE, PATTERN_GUIDE } from './guide.ts';
+import { compareWithPhoto, photoSchema } from './photo-boxes.ts';
 import { buriedParts, checkHeight } from './placed.ts';
 import { failed, json, NOT_FOUND, problem, STRICT } from './results.ts';
 import {
@@ -83,6 +85,7 @@ const EDIT_INPUT = z.strictObject(
       .default(false)
       .describe('true なら保存せずに、目数・寸法・エラーだけを返す'),
     changes: z.array(changeSchema).min(1).max(MAX_CHANGES),
+    photo: photoSchema.optional(),
   },
   STRICT,
 );
@@ -172,6 +175,7 @@ export const PATTERN_WRITERS: Tool[] = [
 - 初めての版は base: 0 で、changes を [{ "action": "set_pattern", "pattern": {...} }] にする
 - 直すときは変える所だけを書く。例: [{ "action": "replace_rounds", "part": "head", "from": 7, "to": 8, "rounds": [{ "yarn": "A", "ops": [{ "st": "sc", "n": 36 }] }] }, { "action": "update_part", "part": "ear", "set": { "stuffing": "light" } }]
 - 前の版のほうがよければ、changes の先頭を { "action": "restore_version", "version": 2 } にすると、その内容に戻してから直せる
+- photo に写真から読んだ枠を書くと、3D を同じように写して比べ、差を mm で返す (comparison)。dryRun でも使える。いまの版を比べるだけなら、dryRun で restore_version にいまの版の番号を書く
 - 保存すると、3D の絵の URL (picture) を返す。開いて写真と比べる
 - 段の番号は、上の変更を当てた後の番号。1 つの部品の何か所も直すときは、後ろの段から書くとずれない
 - 1 回の本文は 32 KB まで。大きい編み図は、部品を add_part で何回かに分けて足す。編み図の全体も ${String(EDIT_BYTES / 1024)} KB まで
@@ -227,7 +231,7 @@ async function pictureOf(
 
 async function editPattern(
   context: ToolContext,
-  { workId, base, reason, dryRun, changes }: z.output<typeof EDIT_INPUT>,
+  { workId, base, reason, dryRun, changes, photo }: z.output<typeof EDIT_INPUT>,
 ): Promise<CallToolResult> {
   const { patterns } = context;
   const found = await patterns.find(workId);
@@ -241,14 +245,26 @@ async function editPattern(
     await restoredFor(patterns, workId, changes),
   );
   if (!draft.ok) return failed(draft.problem);
-  const { pattern, calculated } = draft;
-  const height = checkHeight(heights, calculated.size);
-  const heightCheck = height && { heightCheck: height.heightCheck };
-  const warnings = [...draft.warnings, ...(height?.warnings ?? [])];
-  if (saved && saved.pattern === JSON.stringify(pattern)) {
+  const { pattern, calculated, assembly } = draft;
+  const isComparing = dryRun && photo !== undefined;
+  if (!isComparing && saved && saved.pattern === JSON.stringify(pattern)) {
     return problem('いまの版と同じ内容なので、保存しません。');
   }
-  if (dryRun) return json({ saved: false, base, calculated, ...heightCheck, warnings });
+  const compared = photo && compareWithPhoto(pattern, canDraw(pattern) ? assembly : null, photo);
+  if (compared?.ok === false) {
+    return failed({ error: 'invalid_photo', message: compared.message });
+  }
+  const comparison = compared && { comparison: compared.comparison };
+  const height = checkHeight(
+    heights,
+    calculated.size,
+    compared && 'differences' in compared.comparison,
+  );
+  const heightCheck = height && { heightCheck: height.heightCheck };
+  const warnings = [...draft.warnings, ...(height?.warnings ?? [])];
+  if (dryRun) {
+    return json({ saved: false, base, calculated, ...heightCheck, ...comparison, warnings });
+  }
 
   const result = await patterns.save(workId, { base, reason, pattern });
   if (result.ok) {
@@ -268,6 +284,7 @@ async function editPattern(
       },
       calculated,
       ...heightCheck,
+      ...comparison,
       warnings,
     });
   }
@@ -294,6 +311,7 @@ type Draft =
       ok: true;
       pattern: Pattern;
       calculated: ReturnType<typeof summarize>;
+      assembly: Assembly | null;
       warnings: string[];
     }
   | { ok: false; problem: Parameters<typeof failed>[0] };
@@ -320,6 +338,7 @@ function draftOf(
     ok: true,
     pattern,
     calculated,
+    assembly,
     warnings: [
       ...movedPlacements(before, pattern),
       ...outwardCovers(pattern),
@@ -333,6 +352,15 @@ function draftOf(
  * 速くなる。増やすと、デプロイのときの起動時間の検査 (1 秒) に近づく
  */
 const WARM_DRAWINGS = 4;
+
+const WARM_BOX = { left: 0.2, top: 0.2, right: 0.8, bottom: 0.8 };
+const WARM_PHOTO = photoSchema.parse({
+  view: 'front',
+  size: { width: 3, height: 4 },
+  whole: WARM_BOX,
+  parts: ['head', 'ear'].map((id) => ({ id, boxes: [WARM_BOX] })),
+  accessories: [{ id: 'eye', points: [{ x: 0.5, y: 0.5 }] }],
+});
 
 /** 見本の部品に山のある段を足し、縁に同じ部品を縫い合わせたもの。輪郭を場所ごとに変える計算も通しておく */
 const withHills = (pattern: Pattern): Pattern => {
@@ -375,6 +403,7 @@ export function warmUp(): void {
       drawPattern(uneven);
       const { assembly, joints } = measure(uneven);
       buriedParts(uneven, assembly, joints);
+      compareWithPhoto(draft.pattern, draft.assembly, WARM_PHOTO);
     }
     checkHeight({ target: null, size: 1 }, draft.calculated.size);
   }

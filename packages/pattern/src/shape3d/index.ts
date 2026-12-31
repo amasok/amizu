@@ -22,4 +22,4 @@ export { jointsOf, type Joint } from './joint.ts';
 export { meanRadius } from './surface.ts';
 export { type Lobes } from './uneven.ts';
 export { STITCH_HEIGHTS, type Ring } from './profile.ts';
-export type { Quaternion, Vec3 } from './vector.ts';
+export { rotate, type Quaternion, type Vec3 } from './vector.ts';
