@@ -48,6 +48,14 @@ export const EXAMPLE = {
   ],
 };
 
+/** 説明に載せる `tilt` の値。test/placed.test.ts で、書いたとおりの向きになることを確かめる */
+export const TILTS = {
+  /** 垂れる部品 */
+  limp: { hang: 0, out: 85 },
+  /** 垂れない部品 */
+  stiff: { hang: -70, out: 0, up: 30 },
+} as const;
+
 /** `edit_pattern` の説明に入れる、編み図の書き方 */
 export const PATTERN_GUIDE = `# 編み図の書き方
 例: ${JSON.stringify(EXAMPLE)}
@@ -77,7 +85,12 @@ export const PATTERN_GUIDE = `# 編み図の書き方
 ## 付け方 (placements)
 - placements のない部品が土台で、編み始めを下にして立つ。てっぺんから裾へ編む土台は、部品に "top": "start" と書くと編み始めが上になる (placements のある部品では効かない)。round は、どちらでも編み始めから数える
 - 部品は、編み終わりの側を相手に付ける。底から編んで口が外に開くカップなどは、その placements に "attach": "start" と書くと編み始めの側を付ける。底やふたのように開いた縁をふさぐ部品には書かない (編み終わりの縁どうしを合わせる)。付属品には書けない
-- to は相手の部品、round は相手の段 (1 から)、angle は相手の正面が 0 度で、作品を正面から見て右が正 (-180〜180)、tilt は傾き (省くと 0。正で先が上がる)
+- to は相手の部品、round は相手の段 (1 から)、angle は相手の正面が 0 度で、作品を正面から見て右が正 (-180〜180)、tilt は傾き (省くと 0)
+- tilt を 1 増やすと、placed の direction (外の先の向き) が 1 増える。0 のときの向きは、部品で違う
+  - 垂れる部品 (綿が light か none で輪に編み、長さが太さの 2 倍を超え、相手の横か下の面に付けたもの。斜め上を向いた面でも、水平から 37 度ほどまでは垂れる): 0 で、相手に当たらずに垂れる、いちばん真下に近い向き。体の横に垂らす腕は ${String(TILTS.limp.hang)}。横へ伸ばす腕と後ろへ伸ばすしっぽは、体のいちばん太い所かその下なら ${String(TILTS.limp.out)}。肩のように上のほうでは 0 の向きが浅いので、それより小さい 45〜60 ほど。負にすると相手の中へ入る
+  - ほかの部品 (綿が firm、短い、上を向いた面に付けた): 0 で、付けた面からまっすぐ外。体のいちばん太い所なら水平なので、横へ伸ばす腕としっぽは ${String(TILTS.stiff.out)}、横に垂らす腕は ${String(TILTS.stiff.hang)}。頭の上のほうの耳は 0 で斜め上、${String(TILTS.stiff.up)} でほぼ真上
+  - 試し計算の direction を見て、ほしい向きとの差を tilt に足す
+- 縫い付ける端は相手に隠れるので、部品は、写真で見えている長さより、隠れる分 (placed の hidden) だけ長く編む。hidden は向きで変わるので、向きを決めてから見る
 - 相手 1 個あたりの付け方を書く。左右に付けるものは部品を 1 つだけ書き、placements を 2 つ並べる。個数はアプリが掛け算する
 - 頭と胴のように端で合わせる部品は、round を相手の最後の段 (か 1 段目) にする。上から編む土台では、1 段目がてっぺん
 - 軸をそろえて付く部品 (相手の端に 1 つだけ付ける太いもの) の tilt は、正なら外の先が angle と反対の側 (angle が 0 なら後ろ)、負なら angle の側へ傾く。相手の真上でも真下でも同じ。相手が傾いているか横向きのときは、正で外の先が上がる
@@ -97,7 +110,7 @@ export const PATTERN_GUIDE = `# 編み図の書き方
 
 ## そのほか
 - 長さは mm、色は #rrggbb、ID は英数字で始まる英数字・_・-。知らない欄は断る
-- accessories の kind は safety-eye・button・nose・embroidery・ring・other。url は https:// だけ。確かめた商品がなければ書かない`;
+- accessories の kind は safety-eye・button・nose (さし鼻も)・embroidery・ring・other。url は https:// だけ。確かめた商品がなければ書かない`;
 
 /** 絵の並び。`PICTURE_VIEWS` (packages/pattern/src/picture) と合わせる */
 const VIEWS =

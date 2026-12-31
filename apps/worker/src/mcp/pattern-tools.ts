@@ -14,8 +14,16 @@ import type { patternStore } from '../patterns/store.ts';
 import { signPictureUrl } from '../photos/signed-url.ts';
 import { applyChanges, type Change, changeSchema, MAX_CHANGES } from './changes.ts';
 import { EXAMPLE, PATTERN_GUIDE } from './guide.ts';
+import { buriedParts, checkHeight } from './placed.ts';
 import { failed, json, NOT_FOUND, problem, STRICT } from './results.ts';
-import { canDraw, changedParts, movedPlacements, outwardCovers, summarize } from './summary.ts';
+import {
+  canDraw,
+  changedParts,
+  measure,
+  movedPlacements,
+  outwardCovers,
+  summarize,
+} from './summary.ts';
 import { defineTool, type Tool, type ToolContext } from './tool.ts';
 
 /**
@@ -88,7 +96,7 @@ export const PATTERN_READERS: Tool[] = [
       title: '編み図',
       description: `編み図 (pattern) と、計算した個数・目数・寸法 (calculated)、版の番号と変更理由、いまの版の番号 (latest)、作品の状態を返す。
 picture は、その版の 3D を 6 つの向きから描いた絵 (PNG) の URL で、15 分だけ開ける。後ろに &view=front (side・back・top・bottom・angle も) を付けると、1 つの向きを大きく描く。
-calculated.parts の stitches は、1 段目から順の目数。size は 1 個分の mm で、作品全体の size は付属品を除く。
+calculated.parts の stitches は、1 段目から順の目数。size は 1 個分の mm で、作品全体の size は付属品を除く。placed は付けた後の 1 個ずつ (同じものは pieces にまとめる) で、direction は外の先の向き (真上 90、水平 0、真下 -90。90 超か -90 未満なら、真上か真下を越えて反対側へ倒れている)、visible と hidden は、部品の長さのうち見える分と、つながった部品に隠れる分の mm。
 大きい編み図では pattern の段を省くので、部品ごとに part を指定して読む。直すときは、latest を edit_pattern の base にする。`,
       inputSchema: GET_INPUT,
       annotations: { readOnlyHint: true, openWorldHint: false },
@@ -167,6 +175,7 @@ export const PATTERN_WRITERS: Tool[] = [
 - 保存すると、3D の絵の URL (picture) を返す。開いて写真と比べる
 - 段の番号は、上の変更を当てた後の番号。1 つの部品の何か所も直すときは、後ろの段から書くとずれない
 - 1 回の本文は 32 KB まで。大きい編み図は、部品を add_part で何回かに分けて足す。編み図の全体も ${String(EDIT_BYTES / 1024)} KB まで
+- 作品に高さの登録があれば、計算した高さとの差 (mm) を heightCheck で返す。heightFrom は、目標 (target) か実寸 (size)
 - エラーの issues には、部品 (part)・段 (round)・期待 (expected)・実際 (actual) が入る。段の番号は、変更を当てた後の番号
 
 ${PATTERN_GUIDE}`,
@@ -223,7 +232,7 @@ async function editPattern(
   const { patterns } = context;
   const found = await patterns.find(workId);
   if (!found.ok) return NOT_FOUND;
-  const { latest, saved } = found.value;
+  const { latest, saved, heights } = found.value;
   if (latest !== base) return conflict(latest);
 
   const draft = draftOf(
@@ -232,11 +241,14 @@ async function editPattern(
     await restoredFor(patterns, workId, changes),
   );
   if (!draft.ok) return failed(draft.problem);
-  const { pattern, calculated, warnings } = draft;
+  const { pattern, calculated } = draft;
+  const height = checkHeight(heights, calculated.size);
+  const heightCheck = height && { heightCheck: height.heightCheck };
+  const warnings = [...draft.warnings, ...(height?.warnings ?? [])];
   if (saved && saved.pattern === JSON.stringify(pattern)) {
     return problem('いまの版と同じ内容なので、保存しません。');
   }
-  if (dryRun) return json({ saved: false, base, calculated, warnings });
+  if (dryRun) return json({ saved: false, base, calculated, ...heightCheck, warnings });
 
   const result = await patterns.save(workId, { base, reason, pattern });
   if (result.ok) {
@@ -255,6 +267,7 @@ async function editPattern(
         accessories: pattern.accessories.map(({ name }) => name),
       },
       calculated,
+      ...heightCheck,
       warnings,
     });
   }
@@ -302,11 +315,16 @@ function draftOf(
     return { ok: false, problem: { error: 'invalid_pattern', issues, truncated } };
   }
   const { pattern } = parsed;
+  const { calculated, assembly, joints } = measure(pattern, changedParts(before, pattern));
   return {
     ok: true,
     pattern,
-    calculated: summarize(pattern, changedParts(before, pattern)),
-    warnings: [...movedPlacements(before, pattern), ...outwardCovers(pattern)],
+    calculated,
+    warnings: [
+      ...movedPlacements(before, pattern),
+      ...outwardCovers(pattern),
+      ...buriedParts(pattern, assembly, joints),
+    ],
   };
 }
 
@@ -355,7 +373,10 @@ export function warmUp(): void {
       const picture = drawPattern(draft.pattern);
       if (picture) encodePng(picture);
       drawPattern(uneven);
+      const { assembly, joints } = measure(uneven);
+      buriedParts(uneven, assembly, joints);
     }
+    checkHeight({ target: null, size: 1 }, draft.calculated.size);
   }
   generateRounds({ shape: 'ellipsoid', diameter: 80, height: 100, gauge, yarn: 'A' });
 }

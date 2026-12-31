@@ -53,6 +53,15 @@ function ratiosOf({ view, marks }: MarkedPhoto) {
   return { toHeight, eyeGapToWidth };
 }
 
+/** 比べるもとにする高さ (mm)。編むのは目標の大きさなので、あれば先に使う */
+export function registeredHeight(heights: { target: number | null; size: number | null }) {
+  const { target, size } = heights;
+  const height = target ?? size;
+  return height === null
+    ? null
+    : { heightFrom: target === null ? ('size' as const) : ('target' as const), height };
+}
+
 /**
  * 写真の印と、そこから計算した比率。印がなければ null。
  * @param work 作品の高さが分かれば、比率を mm にも直す
@@ -66,19 +75,21 @@ export function describeMarks(photo: MarkedPhoto, work?: Pick<Work, 'size' | 'ta
   const { toHeight, eyeGapToWidth } = ratiosOf(photo);
   const lengths = Object.entries(toHeight);
   const hasLengths = lengths.length > 0;
-  // 編むのは目標の大きさなので、あれば先に使う
-  const target = work?.target?.size.heightMm ?? null;
-  const height = target ?? work?.size.heightMm ?? null;
+  const registered = registeredHeight({
+    target: work?.target?.size.heightMm ?? null,
+    size: work?.size.heightMm ?? null,
+  });
   return {
     points: Object.fromEntries(points),
     ...(hasLengths && { ratiosToHeight: toHeight }),
     ...(eyeGapToWidth !== null && { eyeGapToWidth }),
     ...(hasLengths &&
-      height !== null && {
+      registered !== null && {
         mm: {
-          heightFrom: target === null ? 'size' : 'target',
-          height,
-          ...Object.fromEntries(lengths.map(([name, ratio]) => [name, tenth(ratio * height)])),
+          ...registered,
+          ...Object.fromEntries(
+            lengths.map(([name, ratio]) => [name, tenth(ratio * registered.height)]),
+          ),
         },
       }),
     note: hasLengths || eyeGapToWidth !== null ? NOTE : `${NOTE}。${NO_RATIOS}`,

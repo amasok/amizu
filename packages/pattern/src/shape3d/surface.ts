@@ -11,7 +11,7 @@ export type Contact = {
 };
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-const mixRing = (a: Ring, b: Ring, t: number): Ring => {
+export const mixRing = (a: Ring, b: Ring, t: number): Ring => {
   const lobes = mixLobes(a.lobes, b.lobes, t);
   return {
     y: mix(a.y, b.y, t),

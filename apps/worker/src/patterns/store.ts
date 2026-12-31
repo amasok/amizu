@@ -107,6 +107,8 @@ export interface Found {
   status: Status;
   /** いまの版の番号。版がなければ 0 */
   latest: number;
+  /** 登録してある高さ (mm) */
+  heights: { target: number | null; size: number | null };
   /** `pattern` は、保存した JSON の文字列のまま。`parsePattern` を通ったものだけが入っている */
   saved: { version: Version; pattern: string } | null;
 }
@@ -159,6 +161,8 @@ export function patternStore(
     const [row] = await db
       .select({
         status: works.status,
+        heightMm: works.heightMm,
+        target: works.target,
         latest: sql<number>`${latest}`,
         version: FIELDS,
         pattern: versions.pattern,
@@ -167,9 +171,10 @@ export function patternStore(
       .leftJoin(versions, and(eq(versions.workId, works.id), eq(versions.number, number ?? latest)))
       .where(and(eq(works.id, workId), visible));
     if (!row) return refuse('not_found');
-    const { status, version, pattern } = row;
+    const { status, version, pattern, heightMm, target } = row;
     const saved = version && pattern !== null ? { version: toVersion(version), pattern } : null;
-    return done({ status, latest: row.latest, saved });
+    const heights = { target: target?.size.heightMm ?? null, size: heightMm };
+    return done({ status, latest: row.latest, heights, saved });
   }
 
   return {

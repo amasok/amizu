@@ -54,3 +54,10 @@ export const toQuaternion = ({ x, y, z }: Basis): Quaternion => {
   const s = 2 * Math.sqrt(1 + m22 - m00 - m11);
   return [(m02 + m20) / s, (m12 + m21) / s, s / 4, (m10 - m01) / s];
 };
+
+/** 部品の中の向きを、`q` で作品全体の向きにする */
+export const rotate = ([x, y, z, w]: Quaternion, a: Vec3): Vec3 => {
+  const turn: Vec3 = [x, y, z];
+  const side = scale(cross(turn, a), 2);
+  return add(add(a, scale(side, w)), cross(turn, side));
+};
