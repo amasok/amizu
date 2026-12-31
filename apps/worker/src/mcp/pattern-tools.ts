@@ -1,5 +1,6 @@
 import { photoIdSchema, saveVersionSchema, type Status, VERSION_LIMITS } from '@amizu/contract';
 import {
+  type Assembly,
   drawPattern,
   encodePng,
   generateRounds,
@@ -13,9 +14,17 @@ import { z } from 'zod';
 import type { patternStore } from '../patterns/store.ts';
 import { signPictureUrl } from '../photos/signed-url.ts';
 import { applyChanges, type Change, changeSchema, MAX_CHANGES } from './changes.ts';
+import { compareWithPhoto, measuredSchema } from './comparison.ts';
 import { EXAMPLE, PATTERN_GUIDE } from './guide.ts';
 import { failed, json, NOT_FOUND, problem, STRICT } from './results.ts';
-import { canDraw, changedParts, movedPlacements, outwardCovers, summarize } from './summary.ts';
+import {
+  canDraw,
+  changedParts,
+  measure,
+  movedPlacements,
+  outwardCovers,
+  summarize,
+} from './summary.ts';
 import { defineTool, type Tool, type ToolContext } from './tool.ts';
 
 /**
@@ -75,6 +84,7 @@ const EDIT_INPUT = z.strictObject(
       .default(false)
       .describe('true なら保存せずに、目数・寸法・エラーだけを返す'),
     changes: z.array(changeSchema).min(1).max(MAX_CHANGES),
+    measured: measuredSchema.optional(),
   },
   STRICT,
 );
@@ -164,6 +174,7 @@ export const PATTERN_WRITERS: Tool[] = [
 - 初めての版は base: 0 で、changes を [{ "action": "set_pattern", "pattern": {...} }] にする
 - 直すときは変える所だけを書く。例: [{ "action": "replace_rounds", "part": "head", "from": 7, "to": 8, "rounds": [{ "yarn": "A", "ops": [{ "st": "sc", "n": 36 }] }] }, { "action": "update_part", "part": "ear", "set": { "stuffing": "light" } }]
 - 前の版のほうがよければ、changes の先頭を { "action": "restore_version", "version": 2 } にすると、その内容に戻してから直せる
+- measured に写真から読んだ比率を書くと、3D との差と直し方の手がかりを comparison で返す (dryRun でも)。いまの版をそのまま比べるなら、dryRun で restore_version にいまの版の番号を書く
 - 保存すると、3D の絵の URL (picture) を返す。開いて写真と比べる
 - 段の番号は、上の変更を当てた後の番号。1 つの部品の何か所も直すときは、後ろの段から書くとずれない
 - 1 回の本文は 32 KB まで。大きい編み図は、部品を add_part で何回かに分けて足す。編み図の全体も ${String(EDIT_BYTES / 1024)} KB まで
@@ -218,7 +229,7 @@ async function pictureOf(
 
 async function editPattern(
   context: ToolContext,
-  { workId, base, reason, dryRun, changes }: z.output<typeof EDIT_INPUT>,
+  { workId, base, reason, dryRun, changes, measured }: z.output<typeof EDIT_INPUT>,
 ): Promise<CallToolResult> {
   const { patterns } = context;
   const found = await patterns.find(workId);
@@ -232,11 +243,17 @@ async function editPattern(
     await restoredFor(patterns, workId, changes),
   );
   if (!draft.ok) return failed(draft.problem);
-  const { pattern, calculated, warnings } = draft;
-  if (saved && saved.pattern === JSON.stringify(pattern)) {
+  const { pattern, calculated, assembly, warnings } = draft;
+  const isComparing = dryRun && measured !== undefined;
+  if (!isComparing && saved && saved.pattern === JSON.stringify(pattern)) {
     return problem('いまの版と同じ内容なので、保存しません。');
   }
-  if (dryRun) return json({ saved: false, base, calculated, warnings });
+  const compared = measured && compareWithPhoto(pattern, assembly, measured);
+  if (compared?.ok === false) {
+    return failed({ error: 'invalid_measured', message: compared.message });
+  }
+  const comparison = compared && { comparison: compared.comparison };
+  if (dryRun) return json({ saved: false, base, calculated, ...comparison, warnings });
 
   const result = await patterns.save(workId, { base, reason, pattern });
   if (result.ok) {
@@ -255,6 +272,7 @@ async function editPattern(
         accessories: pattern.accessories.map(({ name }) => name),
       },
       calculated,
+      ...comparison,
       warnings,
     });
   }
@@ -281,6 +299,7 @@ type Draft =
       ok: true;
       pattern: Pattern;
       calculated: ReturnType<typeof summarize>;
+      assembly: Assembly | null;
       warnings: string[];
     }
   | { ok: false; problem: Parameters<typeof failed>[0] };
@@ -305,7 +324,7 @@ function draftOf(
   return {
     ok: true,
     pattern,
-    calculated: summarize(pattern, changedParts(before, pattern)),
+    ...measure(pattern, changedParts(before, pattern)),
     warnings: [...movedPlacements(before, pattern), ...outwardCovers(pattern)],
   };
 }
@@ -356,6 +375,13 @@ export function warmUp(): void {
       if (picture) encodePng(picture);
       drawPattern(uneven);
     }
+    const measured = measuredSchema.parse({
+      view: 'front',
+      whole: { width: 1, widestFromBottom: 0 },
+      parts: [{ id: 'head', width: 0.1, height: 0.1 }],
+      accessories: [{ id: 'eye', fromBottom: 0, gap: 0.1 }],
+    });
+    compareWithPhoto(draft.pattern, draft.assembly, measured);
   }
   generateRounds({ shape: 'ellipsoid', diameter: 80, height: 100, gauge, yarn: 'A' });
 }

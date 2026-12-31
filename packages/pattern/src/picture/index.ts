@@ -2,7 +2,7 @@ import type { Accessory, Pattern } from '../schema.ts';
 import { assemblePattern, type Assembly } from '../shape3d/assemble.ts';
 import { dot, radians, type Vec3 } from '../shape3d/vector.ts';
 import { write } from './label.ts';
-import { accessoryMesh, finenessOf, openEnds, partMesh } from './mesh.ts';
+import { accessoryMesh, partMeshes } from './mesh.ts';
 import { type Camera, createPainter, grooveOf, type Paper, place, type Placed } from './raster.ts';
 
 /** 色の番号で描いた絵 */
@@ -37,11 +37,6 @@ const COLUMNS = 3;
  * 超えそうなら、細かさを落とす
  */
 const EFFORT = {
-  /** 部品の輪を何角形で描くか。面の数が `faces` を超えなければ、細かいほうを使う */
-  around: [24, 16, 12, 8],
-  faces: 6_000,
-  /** いちばん粗い輪でもこれを超えるなら、段をまとめる */
-  mostFaces: 10_000,
   /**
    * 1 こまの大きさ (ピクセル)。塗る広さの見積もりが `pixels` を超えたら、小さいほうにする。
    * それでも超えるなら描かない。ふつうの作品は 10〜20 万ほど
@@ -115,28 +110,7 @@ const placeAll = (
   numberOf: (color: string) => number,
 ) => {
   const yarns = new Map(pattern.yarns.map(({ id, color }) => [id, numberOf(color)]));
-  const bands = shapes.map((shape, i) => {
-    const part = pattern.parts[i];
-    if (part === undefined) return 0;
-    const { start, finish } = openEnds(part, shape);
-    return part.rounds.length * (start || finish ? 2 : 1) * finenessOf(shape);
-  });
-  const total = pieces.reduce((sum, { shape }) => sum + (bands[shape] ?? 0), 0);
-  const around = EFFORT.around.find((sides) => sides * total <= EFFORT.faces) ?? 8;
-  const stride = Math.max(1, Math.ceil((around * total) / EFFORT.mostFaces));
-
-  const meshes = shapes.map((shape, i) => {
-    const part = pattern.parts[i];
-    return (
-      part &&
-      partMesh(
-        part,
-        shape,
-        { around: around * finenessOf(shape), stride },
-        (id) => yarns.get(id) ?? 0,
-      )
-    );
-  });
+  const meshes = partMeshes(pattern, { shapes, pieces }, (id) => yarns.get(id) ?? 0);
   const placedPieces = pieces.flatMap(({ shape, position, quaternion }) => {
     const mesh = meshes[shape];
     return mesh ? [place(mesh, position, quaternion, 1)] : [];
