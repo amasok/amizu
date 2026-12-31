@@ -81,8 +81,8 @@ describe('説明に書いた tilt の値は、書いたとおりの向きにな�
 
   it('値が説明に入っている', () => {
     const { limp, stiff } = TILTS;
-    expect(PATTERN_GUIDE).toContain(`垂らす腕は ${String(limp.hang)}、`);
-    expect(PATTERN_GUIDE).toContain(`しっぽは ${String(limp.out)}。`);
+    expect(PATTERN_GUIDE).toContain(`垂らす腕は ${String(limp.hang)}。横へ`);
+    expect(PATTERN_GUIDE).toContain(`なら ${String(limp.out)}。`);
     expect(PATTERN_GUIDE).toContain(`しっぽは ${String(stiff.out)}、`);
     expect(PATTERN_GUIDE).toContain(`垂らす腕は ${String(stiff.hang)}。`);
     expect(PATTERN_GUIDE).toContain(`${String(stiff.up)} でほぼ真上`);
@@ -118,6 +118,46 @@ describe('説明に書いた tilt の値は、書いたとおりの向きにな�
     const at = (tilt: number) =>
       only(withPart(tube('light', LONG), 'body', WAIST, SIDES, { tilt })).direction ?? NaN;
     near({ pieces: 1, direction: at(50) - at(20) }, 30, 1);
+  });
+
+  it('真上と真下を越えても折り返さない', () => {
+    const ear = (tilt: number) => only(withPart(tube('firm', 5), 'head', 3, [-50, 50], { tilt }));
+    near(ear(60), (ear(0).direction ?? NaN) + 60, 1);
+    expect(ear(60).direction).toBeGreaterThan(90);
+    const leg = (tilt: number) => only(withPart(tube('firm', 5), 'body', 3, [-90, 90], { tilt }));
+    expect(leg(-70).direction).toBeLessThan(-90);
+    // 軸をそろえて付く頭も、前と後ろへの傾きを見分けられる
+    const head = (tilt: number) =>
+      patternOf(
+        { id: 'body', ...BODY },
+        {
+          id: 'x',
+          ...HEAD,
+          placements: [{ to: 'body', round: BODY.rounds.length, angle: 0, tilt }],
+        },
+      );
+    expect([-20, 0, 20].map((tilt) => only(head(tilt)).direction)).toEqual([70, 90, 110]);
+  });
+
+  it('肩に付けた垂れる腕は、説明の 45〜60 でほぼ水平になる', () => {
+    expect(PATTERN_GUIDE).toContain('45〜60 ほど');
+    const shoulder = (tilt: number) =>
+      only(withPart(tube('light', LONG), 'body', BODY.rounds.length - 4, SIDES, { tilt }));
+    const natural = shoulder(0).direction ?? NaN;
+    expect(-natural).toBeGreaterThanOrEqual(45);
+    expect(-natural).toBeLessThanOrEqual(60);
+    near(shoulder(-natural), 0, 1);
+  });
+
+  it('垂れる境目は、長さが太さの 2 倍と、水平から 37 度', () => {
+    expect(PATTERN_GUIDE).toContain('太さの 2 倍');
+    expect(PATTERN_GUIDE).toContain('37 度');
+    const direction = (rounds: number, to: string, round: number) =>
+      only(withPart(tube('light', rounds), to, round, SIDES)).direction ?? NaN;
+    expect(direction(7, 'body', WAIST)).toBeGreaterThan(-20);
+    expect(direction(8, 'body', WAIST)).toBeLessThan(-60);
+    expect(direction(LONG, 'head', 5)).toBeGreaterThan(37);
+    expect(direction(LONG, 'head', 6)).toBeLessThan(0);
   });
 });
 
@@ -167,6 +207,9 @@ describe('付けた後の長さ', () => {
   it('平らな部品には長さを出さず、組み立てない大きさでは何も出さない', () => {
     const disc = placedOf(withPart(generated('disc', { diameter: 45 }), 'head', 8, [0]));
     expect(disc).toEqual([{ pieces: 1, direction: expect.any(Number) as number }]);
+
+    const fan = { ...tube('none', 4), mode: 'flat' };
+    expect(placedOf(withPart(fan, 'body', WAIST, [0]))[0]).not.toHaveProperty('visible');
 
     const large = patternOf(
       { id: 'body', ...BODY },

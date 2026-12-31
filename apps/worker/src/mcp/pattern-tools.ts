@@ -96,7 +96,7 @@ export const PATTERN_READERS: Tool[] = [
       title: '編み図',
       description: `編み図 (pattern) と、計算した個数・目数・寸法 (calculated)、版の番号と変更理由、いまの版の番号 (latest)、作品の状態を返す。
 picture は、その版の 3D を 6 つの向きから描いた絵 (PNG) の URL で、15 分だけ開ける。後ろに &view=front (side・back・top・bottom・angle も) を付けると、1 つの向きを大きく描く。
-calculated.parts の stitches は、1 段目から順の目数。size は 1 個分の mm で、作品全体の size は付属品を除く。placed は付けた後の 1 個ずつ (同じものは pieces にまとめる) で、direction は外の先の向き (真上 90、水平 0、真下 -90)、visible と hidden は、部品の長さのうち見える分と、つながった部品に隠れる分の mm。
+calculated.parts の stitches は、1 段目から順の目数。size は 1 個分の mm で、作品全体の size は付属品を除く。placed は付けた後の 1 個ずつ (同じものは pieces にまとめる) で、direction は外の先の向き (真上 90、水平 0、真下 -90。90 超か -90 未満なら、真上か真下を越えて反対側へ倒れている)、visible と hidden は、部品の長さのうち見える分と、つながった部品に隠れる分の mm。
 大きい編み図では pattern の段を省くので、部品ごとに part を指定して読む。直すときは、latest を edit_pattern の base にする。`,
       inputSchema: GET_INPUT,
       annotations: { readOnlyHint: true, openWorldHint: false },

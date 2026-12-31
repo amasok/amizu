@@ -56,6 +56,11 @@ export type PlacedPart = Pose & {
   placement: number | null;
   /** 相手の面の、付ける点。接続の印を出す所 */
   anchor: Vec3 | null;
+  /**
+   * 外の先が向く角度。真上が 90、水平が 0、真下が -90 で、`tilt` と同じだけ動く。90 を超えるか -90 を下回れば、
+   * 真上か真下を越えて反対側へ倒れている。どこにも付けない部品は null
+   */
+  direction: number | null;
   /** つながった部品の組。`groups` の番号 */
   group: number;
 };
@@ -108,7 +113,7 @@ const ACCESSORY_SIZES: Record<Accessory['kind'], number> = {
 
 /** `side` は、部品の正面 (z) を見る人から見た右が、部品の x の向きなら 1 */
 type Frame = { position: Vec3; basis: Basis; side: 1 | -1 };
-type Joint = { frame: Frame; anchor: Vec3 };
+type Joint = { frame: Frame; anchor: Vec3; direction: number };
 
 /** 上の向き。面が真上か真下を向く所では、正面から遠ざかる向き */
 const upwardOn = (normal: Vec3, front: Vec3) =>
@@ -116,6 +121,13 @@ const upwardOn = (normal: Vec3, front: Vec3) =>
 const lean = (normal: Vec3, upward: Vec3, degrees: number) => {
   const angle = radians(degrees);
   return normalize(add(scale(normal, Math.cos(angle)), scale(upward, Math.sin(angle))), normal);
+};
+
+/** `normal` を `degrees` だけ起こした向きの角度。真上と真下を越えても折り返さない */
+const directionOf = (normal: Vec3, degrees: number) => {
+  const own = (Math.asin(Math.min(1, Math.max(-1, normal[1]))) * 180) / Math.PI;
+  const total = own + degrees;
+  return total > 180 ? total - 360 : total <= -180 ? total + 360 : total;
 };
 
 /** `attach` の端を相手に付け、もう一方を `outward` へ向ける。正面は、なるべく作品の正面にそろえる */
@@ -220,6 +232,7 @@ const joinEnds = (
   );
   return {
     anchor,
+    direction: directionOf(outward, placement.tilt),
     frame: {
       position: add(
         anchor,
@@ -328,7 +341,8 @@ const joinSide = (
       }
     }
   }
-  return { anchor, frame: pose(natural + placement.tilt) };
+  const degrees = natural + placement.tilt;
+  return { anchor, direction: directionOf(normal, degrees), frame: pose(degrees) };
 };
 
 type Link = { index: number; placement: number; at: Placement };
@@ -558,7 +572,8 @@ export const assemblePattern = (
   );
   const { shapes, turns } = sewAll(pattern, flat);
 
-  type Piece = Omit<PlacedPart, 'position' | 'quaternion' | 'anchor'> & Joint & { root: boolean };
+  type Piece = Omit<PlacedPart, 'position' | 'quaternion' | 'anchor'> &
+    Omit<Joint, 'direction'> & { root: boolean };
   const placed: Piece[] = [];
   const boxes: { root: string; box: Box }[] = [];
   for (let i = 0; i < queue.length && placed.length < SHAPE_LIMITS.pieces; i += 1) {
@@ -593,6 +608,7 @@ export const assemblePattern = (
       group,
       frame,
       anchor: joint?.anchor ?? frame.position,
+      direction: joint?.direction ?? null,
       root: owner === undefined,
     });
     for (const link of partLinks.get(part.id) ?? []) {

@@ -1,4 +1,3 @@
-import type { Pattern } from '../schema.ts';
 import type { Assembly, PlacedPart } from './assemble.ts';
 import { ringPoint, rowPoint, type PartShape } from './part.ts';
 import { contains, mixRing } from './surface.ts';
@@ -15,10 +14,8 @@ import {
   type Vec3,
 } from './vector.ts';
 
-/** 組み立てた部品 1 個の、付いた後の向きと、隠れる長さ */
+/** 組み立てた部品 1 個の、付いた後に隠れる長さ */
 export type Joint = {
-  /** 外の先が向く角度。真上が 90、水平が 0、真下が -90。どこにも付けない部品は null */
-  direction: number | null;
   /** 編み進む向きの長さのうち、つながった部品 (付ける相手と、自分に付く部品) の中に入る分 (mm) */
   hidden: number;
   /** そのうち、付ける相手の中に入る割合 (0〜1) */
@@ -152,10 +149,7 @@ const shareInside = ({ shape, points }: Probe, others: readonly Cover[]): number
 };
 
 /** `pieces` と同じ順の、部品ごとの付き方。もう組み立てた作品から計算する */
-export const jointsOf = (
-  { parts }: Pattern,
-  { pieces, shapes }: Pick<Assembly, 'pieces' | 'shapes'>,
-): Joint[] => {
+export const jointsOf = ({ pieces, shapes }: Pick<Assembly, 'pieces' | 'shapes'>): Joint[] => {
   const probes = shapes.map((shape): Probe => ({
     shape,
     points: pointsOf(shape),
@@ -167,7 +161,7 @@ export const jointsOf = (
   }
   return pieces.map((piece, index) => {
     const probe = probes[piece.shape];
-    if (probe === undefined) return { direction: null, hidden: 0, buried: 0 };
+    if (probe === undefined) return { hidden: 0, buried: 0 };
     const coversOf = (others: readonly PlacedPart[]) =>
       others.flatMap((other) => {
         const cover = probes[other.shape];
@@ -178,10 +172,6 @@ export const jointsOf = (
     const buried = shareInside(probe, owners);
     const share = own.length === 0 ? buried : shareInside(probe, [...owners, ...own]);
     const hidden = share * lengthOf(probe.shape);
-    if (parent === undefined) return { direction: null, hidden, buried };
-    const attach = parts[piece.shape]?.placements[piece.placement ?? 0]?.attach ?? 'finish';
-    const [, up] = rotate(piece.quaternion, attach === 'start' ? Y : [0, -1, 0]);
-    const direction = (Math.asin(Math.min(1, Math.max(-1, up))) * 180) / Math.PI;
-    return { direction, hidden, buried };
+    return { hidden, buried };
   });
 };

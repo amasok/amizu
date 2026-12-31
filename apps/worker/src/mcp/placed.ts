@@ -1,4 +1,4 @@
-import type { Assembly, Joint, Pattern, Size } from '@amizu/pattern';
+import type { Assembly, Joint, PartShape, Pattern } from '@amizu/pattern';
 import { registeredHeight } from './photo-marks.ts';
 
 const LIMITS = {
@@ -24,7 +24,10 @@ export interface Placed {
 }
 
 const tenth = (value: number) => Math.round(value * 10) / 10;
-const isPlate = ({ height, width }: Size) => height < LIMITS.plate * width;
+/** 長さで言える部品か。平らな部品と、わから往復に編む扇形の部品は、編み進む向きが高さにならない */
+const hasLength = (shape: PartShape) =>
+  shape.size.height >= LIMITS.plate * shape.size.width &&
+  (shape.form === 'tube' || shape.rows.every(({ sweep }) => sweep === 0));
 const isNear = (a = 0, b = 0, limit: number) => Math.abs(a - b) <= limit;
 
 /** 部品の ID ごとの、付けた後の向きと見える長さ。左右に付けたものは 1 つにまとめる */
@@ -33,14 +36,17 @@ export function describePlaced(
   joints: readonly Joint[],
 ): Map<string, Placed[]> {
   const found = new Map<string, Placed[]>();
-  pieces.forEach(({ part, shape }, i) => {
-    const [joint, size] = [joints[i], shapes[shape]?.size];
-    if (joint === undefined || size === undefined) return;
-    const { direction, hidden } = joint;
+  pieces.forEach(({ part, shape: index, direction }, i) => {
+    const [joint, shape] = [joints[i], shapes[index]];
+    if (joint === undefined || shape === undefined) return;
+    const { hidden } = joint;
     const one = {
       // -0 を出さない
       ...(direction !== null && { direction: Math.round(direction) + 0 }),
-      ...(!isPlate(size) && { visible: tenth(size.height - hidden), hidden: tenth(hidden) }),
+      ...(hasLength(shape) && {
+        visible: tenth(shape.size.height - hidden),
+        hidden: tenth(hidden),
+      }),
     };
     const known = found.get(part) ?? [];
     found.set(part, known);
@@ -63,14 +69,14 @@ export function buriedParts(
 ): string[] {
   if (assembly === null) return [];
   const { pieces, shapes } = assembly;
-  return parts.flatMap(({ id }, shape) => {
-    const size = shapes[shape]?.size;
-    if (size === undefined || isPlate(size)) return [];
+  return parts.flatMap(({ id }, index) => {
+    const shape = shapes[index];
+    if (shape === undefined || !hasLength(shape)) return [];
     const deepest = new Map<string, number>();
     pieces.forEach((piece, i) => {
       const to = piece.parent === null ? undefined : pieces[piece.parent]?.part;
       const buried = joints[i]?.buried ?? 0;
-      if (piece.shape !== shape || to === undefined || buried < LIMITS.buried) return;
+      if (piece.shape !== index || to === undefined || buried < LIMITS.buried) return;
       deepest.set(to, Math.max(buried, deepest.get(to) ?? 0));
     });
     return [...deepest].map(
@@ -83,7 +89,7 @@ export function buriedParts(
 /** 登録の高さと、計算した高さの差。登録がないか、作品全体を計算していなければ null */
 export function checkHeight(
   heights: Parameters<typeof registeredHeight>[0],
-  size: Size | null,
+  size: PartShape['size'] | null,
 ): { heightCheck: HeightCheck; warnings: string[] } | null {
   const known = registeredHeight(heights);
   if (known === null || size === null) return null;

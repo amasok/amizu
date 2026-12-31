@@ -74,7 +74,7 @@ export function measure(pattern: Pattern, first: ReadonlySet<string> = new Set()
   const { parts, yarns, accessories } = summarizeMaterials(pattern);
   const pieces = new Map(parts.map(({ id, count }) => [id, count]));
   const { sizes, size, assembly } = sizesOf(pattern, pieces, first);
-  const joints: Joint[] = assembly === null ? [] : jointsOf(pattern, assembly);
+  const joints: Joint[] = assembly === null ? [] : jointsOf(assembly);
   const placed = assembly && describePlaced(assembly, joints);
   const calculated = {
     /** 付属品を除いた、作品の寸法 */
