@@ -593,9 +593,14 @@ function moveOf(scene: Scene, one: PlacedAccessory, mm: number): string | null {
   if (at === undefined || now === undefined) return null;
   const way = mm > 0 ? '上' : '下';
   const missOf = (height: number) => Math.abs(height - (now + mm));
+  // 突き出した筒では、段を変えても高さがほとんど変わらない。遠い段ほど隠れやすいので、近い段を選ぶ
+  const enough = Math.min(...heights.map(missOf)) + pattern.gauge.roundMm / 4;
   const best = heights.reduce(
-    (found, height, i) => (missOf(height) < missOf(heights[found] ?? now) ? i : found),
-    at.round - 1,
+    (found, height, i) =>
+      missOf(height) <= enough && Math.abs(i + 1 - at.round) < Math.abs(found + 1 - at.round)
+        ? i
+        : found,
+    heights.findIndex((height) => missOf(height) <= enough),
   );
   const reached = heights[best] ?? now;
   // どの段でも、動かす長さの半分に届かない

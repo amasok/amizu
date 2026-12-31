@@ -339,6 +339,35 @@ describe('まぎらわしい形', () => {
     expect(itemOf(compared, 'parts.stand.width').model).toBeCloseTo(1, 1);
   });
 
+  it('高さの変わらない段が続くときは、近い段へ動かさせ、部品の陰に入れない', () => {
+    const snout = (eye: number) => ({
+      ...work(
+        part('body', ball(7, 8)),
+        part('snout', [...disc(4), ...times(4, sc(24))], {
+          placements: [{ to: 'body', round: 11, angle: 0 }],
+        }),
+      ),
+      accessories: [
+        {
+          ...dome().accessories[0],
+          placements: [-40, 40].map((angle) => ({ to: 'snout', round: eye, angle })),
+        },
+      ],
+    });
+    const item = 'accessories.eye.fromBottom';
+    const at = (eye: number, fromBottom: number) =>
+      itemOf(
+        compare(snout(eye), { view: 'front', accessories: [{ id: 'eye', fromBottom }] }),
+        item,
+      );
+    const photo = at(6, 0.5).model ?? 0;
+    const moved = Number(/から (\d+) 段目あたり/.exec(at(3, photo).hint ?? '')?.[1]);
+    expect(moved).toBeGreaterThan(3);
+    const after = at(moved, photo);
+    expect(after.model).not.toBeNull();
+    expect(after.hint).toBeUndefined();
+  });
+
   it('ない段を減らさせず、円の目の数で縦横の比を変えさせない', () => {
     const flat = compare(work(part('body', ball(7, 1))), { view: 'front', whole: { width: 1.8 } });
     expect(hintText(flat)).toContain('増減のない段は 1 段だけ');
