@@ -1,7 +1,10 @@
 import {
+  type Assembly,
   assemblePattern,
   countPieces,
   countPlaced,
+  type Joint,
+  jointsOf,
   meanRadius,
   type Part,
   type PartShape,
@@ -11,6 +14,7 @@ import {
   stitchCounts,
   summarizeMaterials,
 } from '@amizu/pattern';
+import { describePlaced } from './placed.ts';
 
 /** 1 回の要求で寸法を計算する大きさ。形の計算を、CPU 時間 (1 回 10 ms) に収めるため */
 export const SIZE_LIMITS = {
@@ -59,11 +63,20 @@ const NOT_ASSEMBLED =
  * 編み図から計算した、個数・目数・寸法 (mm)。
  * @param first 大きい編み図のときに、先に寸法を計算する部品
  */
-export function summarize(pattern: Pattern, first: ReadonlySet<string> = new Set()) {
+export const summarize = (pattern: Pattern, first?: ReadonlySet<string>) =>
+  measure(pattern, first).calculated;
+
+/**
+ * `summarize` の結果と、そのために組み立てた作品。`joints` は `assembly.pieces` と同じ順の付き方。
+ * 作品全体を計算しない大きさなら、`assembly` は null で、`joints` は空
+ */
+export function measure(pattern: Pattern, first: ReadonlySet<string> = new Set()) {
   const { parts, yarns, accessories } = summarizeMaterials(pattern);
   const pieces = new Map(parts.map(({ id, count }) => [id, count]));
-  const { sizes, size } = sizesOf(pattern, pieces, first);
-  return {
+  const { sizes, size, assembly } = sizesOf(pattern, pieces, first);
+  const joints: Joint[] = assembly === null ? [] : jointsOf(pattern, assembly);
+  const placed = assembly && describePlaced(assembly, joints);
+  const calculated = {
     /** 付属品を除いた、作品の寸法 */
     size,
     parts: pattern.parts.map((part) => ({
@@ -71,23 +84,27 @@ export function summarize(pattern: Pattern, first: ReadonlySet<string> = new Set
       pieces: pieces.get(part.id) ?? 0,
       size: sizes.get(part.id) ?? null,
       stitches: stitchCounts(part),
+      ...(placed && { placed: placed.get(part.id) ?? [] }),
     })),
     yarns: yarns.map(({ id, stitches }) => ({ id, stitches })),
     accessories: accessories.map(({ id, count }) => ({ id, pieces: count })),
     ...(size === null && { note: NOT_ASSEMBLED }),
   };
+  return { calculated, assembly, joints };
 }
 
 function sizesOf(
   pattern: Pattern,
   pieces: ReadonlyMap<string, number>,
   first: ReadonlySet<string>,
-): { sizes: Map<string, Size>; size: Size | null } {
+): { sizes: Map<string, Size>; size: Size | null; assembly: Assembly | null } {
   if (isSmall(pattern, pieces)) {
-    const { shapes, size } = assemblePattern(pattern, { stitches: false });
+    const assembly = assemblePattern(pattern, { stitches: false });
+    const { shapes, size } = assembly;
     return {
       sizes: new Map(shapes.map((shape) => [shape.part, rounded(shape.size)])),
       size: rounded(size),
+      assembly,
     };
   }
   const sizes = new Map<string, Size>();
@@ -102,7 +119,7 @@ function sizesOf(
     left -= part.rounds.length;
     sizes.set(part.id, rounded(shape.size));
   }
-  return { sizes, size: null };
+  return { sizes, size: null, assembly: null };
 }
 
 /**
