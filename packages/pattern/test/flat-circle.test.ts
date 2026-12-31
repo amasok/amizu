@@ -108,11 +108,11 @@ describe('平らになる増し方の円', () => {
             return solveRings(part, rounds, { stitchMm, roundMm }).at(-1)?.y ?? NaN;
           };
           // 立ち上がりの角の段は、隣とならして緩い傾きになるので、縮まずに斜めに立つ。
-          // 角 1 つにつき、1 段の半分までの差は残る
-          const corners = name === '球' ? 2 : 1;
+          // 角 1 つにつき、1 段の半分までの差は残る。角のない円は、ほぼ同じになる
+          const most = { 円: 0.5, ドーム: roundMm / 2, 球: roundMm }[name] ?? 0;
           const extra = topOf(roundMm) - topOf(stitchMm);
           expect(extra, name).toBeGreaterThan(-0.01);
-          expect(extra, name).toBeLessThan((corners * roundMm) / 2);
+          expect(extra, name).toBeLessThan(most);
         }
       }
     }
