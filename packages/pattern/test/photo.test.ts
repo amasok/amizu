@@ -104,6 +104,31 @@ it('真横を向いた平らな部品も、隠れていなければ枠がある'
   expect(disc && heightOf(disc.frame)).toBeGreaterThan(8);
 });
 
+it.each([0, 4, 8, 12])(
+  '薄い円の手前の縁が、自分の真ん中を隠したことにならない (%i 度)',
+  (pitch) => {
+    const growing = (count: number) => [
+      { yarn: 'A', ops: [{ st: 'sc', n: 6 }] },
+      ...Array.from({ length: count }, (_, i) => ({
+        yarn: 'A',
+        ops: [{ repeat: 6, ops: [...(i > 0 ? [{ st: 'sc', n: i }] : []), { st: 'inc' }] }],
+      })),
+    ];
+    const straight = Array.from({ length: 40 }, () => ({ yarn: 'A', ops: [{ st: 'sc', n: 30 }] }));
+    const pattern = withParts([
+      { ...tube('body', 30, 1), rounds: [...growing(4), ...straight] },
+      {
+        ...tube('disc', 6, 1),
+        stuffing: 'none',
+        rounds: growing(4),
+        placements: [{ to: 'body', round: 20, angle: 0 }],
+      },
+    ]);
+    expect(shoot(pattern, 'side', pitch).of('disc')).toHaveLength(1);
+    expect(shoot(pattern, 'back', pitch).of('disc')).toHaveLength(0);
+  },
+);
+
 it('部品の裏の付属品は、見えないとみなす', () => {
   const eye = (id: string, angle: number) => ({
     id,

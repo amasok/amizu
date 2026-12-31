@@ -32,6 +32,8 @@ export type Spot = {
 };
 export type SeenPiece = {
   frame: Frame;
+  /** 相手に付ける点。どこにも付けない部品は null */
+  anchor: { x: number; y: number } | null;
   depth: number;
   /** 枠の左右の端と、上下の端の、奥行きの差 (mm)。大きいほど、撮った向きの違いで枠の幅と高さが変わる */
   lean: { width: number; height: number };
@@ -133,9 +135,13 @@ export const photograph = (
   const boxes = paintedBoxes(owners, cell, drawn.length);
   const seen: (SeenPiece | null)[] = pieces.map(() => null);
   drawn.forEach(({ index, frame, depth, lean }, i) => {
+    const piece = pieces[index] as Assembly['pieces'][number];
+    const fixed = piece.anchor && project(piece.anchor);
+    const anchor = fixed && { x: fixed[0], y: fixed[1] };
     if (Math.min(widthOf(frame), heightOf(frame)) * scale < EDGE_ON) {
-      const { position } = pieces[index] as Assembly['pieces'][number];
-      if (isSeen(project(position))) seen[index] = { frame, depth, lean, share: 1 };
+      // 塗られた所があれば見えている。その縁は、自分の真ん中より手前にあることがある
+      if ((boxes[i]?.east ?? -1) >= 0 || isSeen(project(piece.position)))
+        seen[index] = { frame, anchor, depth, lean, share: 1 };
       return;
     }
     const box = boxes[i];
@@ -148,7 +154,7 @@ export const photograph = (
       bottom: snap(y - (box.south + 0.5 - cell / 2) / scale, frame.bottom),
       top: snap(y - (box.north - 0.5 - cell / 2) / scale, frame.top),
     };
-    seen[index] = { frame: visible, depth, lean, share: areaOf(visible) / areaOf(frame) };
+    seen[index] = { frame: visible, anchor, depth, lean, share: areaOf(visible) / areaOf(frame) };
   });
 
   return {

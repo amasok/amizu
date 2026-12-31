@@ -111,7 +111,7 @@ describe('合っているとき', () => {
 });
 
 describe('違うところ', () => {
-  it('胴の段が足りなければ、胴だけを、足りない高さで返す。上の頭と付属品は一緒に動いただけ', () => {
+  describe.each(['front', 'side'] as const)('胴の段だけが違う (%s)', (view) => {
     const tall = changed((pattern) => {
       partOf(pattern, 'body').rounds.splice(6, 0, ...Array.from({ length: 5 }, () => sc(30)));
       for (const { placements } of pattern.parts as { placements?: Record<string, unknown>[] }[]) {
@@ -120,15 +120,22 @@ describe('違うところ', () => {
         }
       }
     });
-    const comparison = compare(BEAR, read(tall));
-    expect(idsOf(comparison)[0]).toBe('body');
-    expect(comparison.matched.parts).toContain('head');
-    expect(comparison.matched.accessories).toContain('eye');
-    const { offBy, step } = differenceOf(comparison, 'body');
-    const missing = (offBy[0]?.height ?? 0) / step.round.up;
-    expect(missing).toBeLessThan(-3.5);
-    expect(missing).toBeGreaterThan(-6.5);
-    expect(Math.abs(offBy[0]?.width ?? 99)).toBeLessThan(5);
+
+    it.each([
+      ['足りない', BEAR, tall, -1],
+      ['多い', tall, BEAR, 1],
+    ] as const)(
+      '%s: 胴だけを、違う高さで返す。付いている部品は一緒に動いただけ',
+      (_, made, real, sign) => {
+        const comparison = compare(made, read(real, view));
+        expect(idsOf(comparison)).toEqual(['body']);
+        const { offBy, step } = differenceOf(comparison, 'body');
+        const rounds = (sign * (offBy[0]?.height ?? 0)) / step.round.up;
+        expect(rounds).toBeGreaterThan(3.5);
+        expect(rounds).toBeLessThan(6.5);
+        expect(Math.abs(offBy[0]?.width ?? 99)).toBeLessThan(5);
+      },
+    );
   });
 
   it('付ける向きだけが違う部品が全体の高さを変えても、ほかの部品の大きさは違うと言わない', () => {
@@ -321,9 +328,10 @@ describe('edit_pattern', () => {
   });
 });
 
-it('平らに置いたものを真横から見る向きでは、比べられないと伝える', () => {
-  const flat = patternOf({
+it('この向きから厚みがほとんど写らない編み図では、比べられないと伝える', () => {
+  const thin = patternOf({
     ...bear,
+    gauge: { stitchMm: 1, roundMm: 1 },
     parts: [
       {
         id: 'mat',
@@ -338,13 +346,15 @@ it('平らに置いたものを真横から見る向きでは、比べられな�
   });
   const box = { left: 0.2, top: 0.5, right: 0.8, bottom: 0.6 };
   const photo = photoSchema.parse({
-    view: 'front',
+    view: 'side',
     size: PHOTO,
     pitch: 0,
     whole: box,
     parts: [{ id: 'mat', boxes: [box] }],
   });
-  const result = compareWithPhoto(flat, assemblePattern(flat, { stitches: false }), photo);
-  expect(JSON.stringify(result)).not.toContain('null');
-  expect(result.ok).toBe(true);
+  const result = compareWithPhoto(thin, assemblePattern(thin, { stitches: false }), photo);
+  expect(result).toMatchObject({
+    ok: true,
+    comparison: { note: expect.stringContaining('平ら') as unknown },
+  });
 });

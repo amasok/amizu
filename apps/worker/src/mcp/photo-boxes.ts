@@ -128,7 +128,7 @@ export type Compared =
   { ok: true; comparison: Comparison | { note: string } } | { ok: false; message: string };
 
 const READ =
-  'whole は作品全体、offBy は部品 1 個ずつの、3D から写真を引いた mm。right と up が正なら 3D が写真より右と上、width と height が正なら 3D のほうが大きい。付けた相手のずれと大きさの差で一緒に動く分は、right と up から除いてある。differences は土台に近い順なので、上から直す。大きさが合っていて right か up だけが大きければ、付け方 (round・angle・tilt)。大きさが違えば、まず絵で向きを見て、向きが合っていれば段と目。covered は 3D で陰に隠れている割合 (%) で、大きければ付け方を先に見る。step.round は真っすぐ編む 1 段で伸びる mm (写真の横と縦)、step.stitch はいちばん太い段の 1 目で変わる太さの mm。matched は、目分量と撮り方で出る差しかないので直さない。unseen は、写真にあるのに 3D では陰になるか、個数が足りないもの';
+  'whole は作品全体、offBy は部品 1 個ずつの、3D から写真を引いた mm。right と up が正なら 3D が写真より右と上、width と height が正なら 3D のほうが大きい。付けた相手のずれと大きさの差で一緒に動く分は、right と up から除いてある。differences は土台に近い順なので、上から直す。大きさが合っていて right か up だけが大きければ、付け方 (round・angle・tilt)。大きさが違えば、まず絵で向きを見て、向きが合っていれば段と目。covered は 3D で陰に隠れている割合 (%) で、大きければ付け方を先に見る。写真でほかの部品に隠れる端も width と height の差に出るので、隠している部品の付け方が違えば、そちらを先に直す。step.round は真っすぐ編む 1 段で伸びる mm (写真の横と縦)、step.stitch はいちばん太い段の 1 目で変わる太さの mm。matched は、目分量と撮り方で出る差しかないので直さない。unseen は、写真にあるのに 3D では陰になるか、個数が足りないもの';
 const ASPECT_NOTE =
   '全体の縦横の比の差は、撮り方だけでも出る大きさ。これを合わせるために目数や段数を変えない';
 const LARGE = '段・部品・付属品が多いので、写真と比べられません。寸法だけで確かめてください';
@@ -223,6 +223,11 @@ function scaleOf(
   }
   return best;
 }
+
+type Pair = [number, number];
+type Carried = { x: Pair; y: Pair };
+/** 範囲からはみ出した長さ。中なら 0 */
+const beyond = (value: number, [low, high]: Pair) => value - Math.min(high, Math.max(low, value));
 
 /** 写真と 3D の部品を組にして、写真の座標を 3D に合わせる */
 function align(
@@ -353,20 +358,26 @@ export function compareWithPhoto(
       .flatMap(({ pairs }) => pairs)
       .map(({ index, photo, model }) => [index, { photo: fitted(photo, fit), model }]),
   );
-  /** `parent` に付いているだけで動く分。枠の端に近いほど、相手の大きさの差に引かれる */
-  const carriedBy = (parent: number | null, at: { x: number; y: number }) => {
+  /**
+   * 相手に付いているだけで動く分の範囲。3D の付ける点 `at` が、相手の枠の中のどこにあるかで決まる。部品の真ん中で
+   * 決めると、上のほうに付けて垂らした腕が、胴の丈の差で動いた分を除けない。段が増えたのが付ける点のどちら側かは
+   * 分からないので、枠の中での割合が同じときと、近いほうの端からの長さが同じときの間とする
+   */
+  const carriedBy = (parent: number | null, at: { x: number; y: number }): Carried => {
     let up = parent;
     while (up !== null && !frames.has(up)) up = assembly.pieces[up]?.parent ?? null;
     const found = up === null ? undefined : frames.get(up);
-    if (found === undefined) return { x: 0, y: 0 };
+    if (found === undefined) return { x: [0, 0], y: [0, 0] };
     const { photo, model } = found;
-    const mix = (value: number, [a, b]: [number, number], [c, d]: [number, number]) => {
-      const t = Math.min(1, Math.max(0, (value - a) / (b - a)));
-      return c - a + t * (d - c - (b - a));
+    const range = (value: number, [a, b]: Pair, [c, d]: Pair): Pair => {
+      const t = Math.min(1, Math.max(0, (value - c) / Math.max(d - c, 1e-3)));
+      const [low, high] = [c - a, d - b];
+      const [byShare, byEdge] = [low + t * (high - low), t < 0.5 ? low : high];
+      return [Math.min(byShare, byEdge), Math.max(byShare, byEdge)];
     };
     return {
-      x: mix(at.x, [photo.left, photo.right], [model.left, model.right]),
-      y: mix(at.y, [photo.bottom, photo.top], [model.bottom, model.top]),
+      x: range(at.x, [photo.left, photo.right], [model.left, model.right]),
+      y: range(at.y, [photo.bottom, photo.top], [model.bottom, model.top]),
     };
   };
 
@@ -376,12 +387,12 @@ export function compareWithPhoto(
   const shiftOf = (
     photo: { x: number; y: number },
     model: { x: number; y: number },
-    parent: number | null,
+    carried: Carried,
     depth: number,
     loose = 1,
   ) => {
-    const carried = carriedBy(parent, photo);
-    const [right, up] = [model.x - photo.x - carried.x, model.y - photo.y - carried.y];
+    const right = beyond(model.x - photo.x, carried.x);
+    const up = beyond(model.y - photo.y, carried.y);
     const size = Math.max(
       Math.abs(right) / (base + Math.abs(depth) * sine(COMPARE.yaw)),
       Math.abs(up) / (base + Math.abs(depth) * sine(COMPARE.pitch)),
@@ -399,11 +410,17 @@ export function compareWithPhoto(
     if (pairs.length < given) unseen.push({ part: own, photo: given, seen: pairs.length });
     const [first] = pairs;
     if (first === undefined) continue;
-    const offs = pairs.map(({ photo: own, model: frame, index, depth, lean, share }) => {
+    const offs = pairs.map(({ photo: own, model: frame, index, anchor, depth, lean, share }) => {
       const photo = fitted(own, fit);
       const loose = Math.min(COMPARE.covered, 1 / Math.max(share, 1e-3));
       const parent = assembly.pieces[index]?.parent ?? null;
-      const shift = shiftOf(middleOf(photo), middleOf(frame), parent, depth, loose);
+      const shift = shiftOf(
+        middleOf(photo),
+        middleOf(frame),
+        carriedBy(parent, anchor ?? middleOf(frame)),
+        depth,
+        loose,
+      );
       const [width, height] = [widthOf(frame) - widthOf(photo), heightOf(frame) - heightOf(photo)];
       const size =
         Math.max(
@@ -452,7 +469,7 @@ export function compareWithPhoto(
     const [first] = pairs;
     if (first === undefined) continue;
     const offs = pairs.map(([photo, { parent, depth, ...model }]) =>
-      shiftOf(photo, model, parent, depth),
+      shiftOf(photo, model, carriedBy(parent, model), depth),
     );
     found.push({
       level: depthOf(first[1].parent) + 1,
