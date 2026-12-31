@@ -259,21 +259,37 @@ describe('許す幅', () => {
   });
 
   it('打ち消し合う胴と足を、小さい差でも、組にして返す', () => {
-    const { whole, matched, slight, opposite } = compare(eared(0, 1), close(eared(1, 0)));
+    const { whole, matched, opposite } = compare(eared(0, 1), close(eared(1, 0)));
     expect(whole.height).toBe(0);
     expect(matched.parts).toEqual(expect.arrayContaining(['body', 'leg']));
-    expect(slight?.find(({ part }) => part === 'body')?.height).toBeLessThan(-4);
-    expect(slight?.find(({ part }) => part === 'leg')?.height).toBeGreaterThan(4);
-    expect(opposite).toEqual([{ short: 'body', long: 'leg' }]);
-    expect(compare(BEAR, read(BEAR))).not.toHaveProperty('slight');
-    expect(compare(BEAR, read(BEAR))).not.toHaveProperty('opposite');
+    expect(opposite).toMatchObject([{ short: 'body', long: 'leg' }]);
+    const [low = 0, high = 0] = opposite?.[0]?.height ?? [];
+    expect(low).toBeLessThan(-4);
+    expect(high).toBeGreaterThan(4);
+    for (const pitch of [0, 8, 15]) {
+      for (const view of ['front', 'side'] as const) {
+        const right = compare(BEAR, read(BEAR, view, pitch, 0.72));
+        expect(right).not.toHaveProperty('slight');
+        expect(right).not.toHaveProperty('opposite');
+      }
+    }
+  });
+
+  it('同じ相手をはさむ上下の部品も、打ち消し合えば組にする', () => {
+    const made = changed((pattern) => {
+      partOf(pattern, 'head').rounds.splice(8, 2);
+      partOf(pattern, 'leg').rounds.push(sc(12), sc(12));
+    });
+    expect(compare(made, close(BEAR)).opposite).toContainEqual(
+      expect.objectContaining({ short: 'head', long: 'leg' }),
+    );
   });
 
   it('正解の編み図なら、枠と点を ±0.01 ずつ読み違えても、差と言うのは 5% まで', () => {
     let seed = 1;
     const next = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
     const off = (value: number) => value + (next() * 2 - 1) * 0.01;
-    let [items, wrong] = [0, 0];
+    let [items, wrong, reads, slights, opposites] = [0, 0, 0, 0, 0];
     for (const view of ['front', 'side'] as const) {
       const right = read(BEAR, view);
       for (let i = 0; i < 40; i += 1) {
@@ -283,7 +299,7 @@ describe('許す幅', () => {
           right: off(one.right),
           bottom: off(one.bottom),
         });
-        const { differences, more } = compare(BEAR, {
+        const { differences, more, slight, opposite } = compare(BEAR, {
           ...right,
           whole: box(right.whole),
           parts: right.parts.map((part) => ({ ...part, boxes: part.boxes.map(box) })),
@@ -294,9 +310,14 @@ describe('許す幅', () => {
         });
         items += right.parts.length + right.accessories.length;
         wrong += differences.length + (more ?? 0);
+        reads += right.parts.length;
+        slights += slight?.length ?? 0;
+        opposites += opposite ? 1 : 0;
       }
     }
     expect(wrong / items).toBeLessThan(0.05);
+    expect(slights / reads).toBeLessThan(0.05);
+    expect(opposites / 80).toBeLessThan(0.05);
   });
 });
 
@@ -330,7 +351,10 @@ describe('途中の幅', () => {
     expect(widths?.[1]).toBeNull();
     expect(Math.abs(widths?.[2] ?? 99)).toBeLessThan(1);
     expect(Math.abs(offBy[0]?.width ?? 99)).toBeLessThan(1);
-    expect(idsOf(compare(BEAR, withWidths([null, null, null])))).toEqual([]);
+    const unread = compare(BEAR, withWidths([null, null, null]));
+    expect(unread.differences).toEqual([]);
+    expect(unread.unreadWidths).toEqual([HEAD]);
+    expect(pointed).not.toHaveProperty('unreadWidths');
   });
 
   it('幅の代わりに位置を書いたら、場所で断る', () => {
