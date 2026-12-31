@@ -188,6 +188,19 @@ describe('違うところ', () => {
     }
   });
 
+  it('相手が合っているとみなした分のずれも、目のずれに足して返す', () => {
+    const photo = read(BEAR);
+    const [head] = photo.parts.find(({ id }) => id === 'head')?.boxes ?? [];
+    const eyes = photo.accessories.find(({ id }) => id === 'eye');
+    if (!head || !eyes) throw new Error('頭か目がない');
+    for (const point of eyes.points) point.y += 0.042;
+    head.top += 0.018;
+    head.bottom += 0.018;
+    const comparison = compare(BEAR, photo);
+    expect(comparison.matched.parts).toContain('head');
+    expect(idsOf(comparison)).toEqual(['eye']);
+  });
+
   it('横の写真は、正面の向きで読み分ける', () => {
     const photo = read(BEAR, 'side-left');
     expect(idsOf(compare(BEAR, { ...photo, view: 'side' })).length).toBeGreaterThan(0);

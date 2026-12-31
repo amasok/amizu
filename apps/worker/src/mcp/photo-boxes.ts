@@ -45,6 +45,8 @@ const COMPARE = {
   bulge: 1.15,
   /** 付属品の点の、`base` の代わり。点は枠より読みやすい */
   point: 0.025,
+  /** 点のずれに見込む、`read` の数。枠の大きさは両端で 2 つ分。点は 1 つだが、全体の枠の読み違いも乗る */
+  ends: 1.5,
   /** 写真の向きは、正面のつもりでも数度ずれる。真ん中より手前か奥にあるものほど、大きくずれて写る (度) */
   yaw: 5,
   pitch: 7,
@@ -166,7 +168,7 @@ export type Compared =
   { ok: true; comparison: Comparison | { note: string } } | { ok: false; message: string };
 
 const READ =
-  'whole は作品全体、offBy は部品 1 個ずつの、3D から写真を引いた mm。right と up が正なら 3D が写真より右と上、width と height が正なら 3D のほうが大きい。付けた相手のずれと大きさの差で一緒に動く分は、right と up から除いてある。differences は土台に近い順なので、上から直す。大きさが合っていて right か up だけが大きければ、付け方 (round・angle・tilt)。大きさが違えば、まず絵で向きを見て、向きが合っていれば段と目。widths は上から 1/4・1/2・3/4 の高さでの幅の差で、増し目と減らし目の場所を直す。covered は 3D で陰に隠れている割合 (%) で、大きければ付け方を先に見る。写真でほかの部品に隠れる端も width と height の差に出るので、隠している部品の付け方が違えば、そちらを先に直す。step.round は真っすぐ編む 1 段で伸びる mm (写真の横と縦)、step.stitch はいちばん太い段の 1 目で変わる太さの mm。matched は直さない。ただし slight (matched に残る小さい差) は、枠を読み直しても同じなら直してよい。opposite は、縦につながる short が短く long が長い組で、全体の高さには出ない。height は 2 つの差。両方の枠を読み直して、同じなら matched でも一緒に直す。unreadWidths は、3D でほかの部品と接していて途中の幅を比べられなかった部品で、丸みは絵で見る。unseen は、写真にあるのに 3D では陰になるか、個数が足りないもの';
+  'whole は作品全体、offBy は部品 1 個ずつの、3D から写真を引いた mm。right と up が正なら 3D が写真より右と上、width と height が正なら 3D のほうが大きい。付けた相手のずれと大きさの差で一緒に動く分は、right と up から除いてある (付属品では、相手が differences にあるときだけ)。differences は土台に近い順なので、上から直す。大きさが合っていて right か up だけが大きければ、付け方 (round・angle・tilt)。大きさが違えば、まず絵で向きを見て、向きが合っていれば段と目。widths は上から 1/4・1/2・3/4 の高さでの幅の差で、増し目と減らし目の場所を直す。covered は 3D で陰に隠れている割合 (%) で、大きければ付け方を先に見る。写真でほかの部品に隠れる端も width と height の差に出るので、隠している部品の付け方が違えば、そちらを先に直す。step.round は真っすぐ編む 1 段で伸びる mm (写真の横と縦)、step.stitch はいちばん太い段の 1 目で変わる太さの mm。matched は直さない。ただし slight (matched に残る小さい差) は、枠を読み直しても同じなら直してよい。opposite は、縦につながる short が短く long が長い組で、全体の高さには出ない。height は 2 つの差。両方の枠を読み直して、同じなら matched でも一緒に直す。unreadWidths は、3D でほかの部品と接していて途中の幅を比べられなかった部品で、丸みは絵で見る。unseen は、写真にあるのに 3D では陰になるか、個数が足りないもの';
 const ASPECT_NOTE =
   '全体の縦横の比の差は、撮り方だけでも出る大きさ。これを合わせるために目数や段数を変えない';
 const LARGE = '段・部品・付属品が多いので、写真と比べられません。寸法だけで確かめてください';
@@ -448,13 +450,15 @@ export function compareWithPhoto(
     carried: Carried,
     depth: number,
     base: number,
-    loose = 1,
+    { loose = 1, ends = 2 } = {},
   ) => {
     const right = beyond(model.x - photo.x, carried.x);
     const up = beyond(model.y - photo.y, carried.y);
     const size = Math.max(
-      Math.abs(right) / (Math.max(base, unread.width) + Math.abs(depth) * sine(COMPARE.yaw)),
-      Math.abs(up) / (Math.max(base, unread.height) + Math.abs(depth) * sine(COMPARE.pitch)),
+      Math.abs(right) /
+        (Math.max(base, (ends / 2) * unread.width) + Math.abs(depth) * sine(COMPARE.yaw)),
+      Math.abs(up) /
+        (Math.max(base, (ends / 2) * unread.height) + Math.abs(depth) * sine(COMPARE.pitch)),
     );
     return { right, up, size: size / loose };
   };
@@ -505,7 +509,7 @@ export function compareWithPhoto(
         carriedBy(parent, anchor ?? middleOf(frame)),
         depth,
         base,
-        loose,
+        { loose },
       );
       const [width, height] = [widthOf(frame) - widthOf(photo), heightOf(frame) - heightOf(photo)];
       const size =
@@ -560,6 +564,14 @@ export function compareWithPhoto(
       },
     });
   }
+  /** 差を返す部品。相手がこの中になければ直されないので、一緒に動いた分も付属品のずれとして返す */
+  const isWrong = new Set(
+    found.flatMap(({ size, item }) => (size > 1 && 'part' in item ? [item.part] : [])),
+  );
+  const isOnWrong = (index: number | null): boolean => {
+    const piece = index === null ? undefined : assembly.pieces[index];
+    return piece !== undefined && (isWrong.has(piece.part) || isOnWrong(piece.parent));
+  };
   for (const { id: own, points } of boxes.accessories) {
     const photos = points.map(({ x, y }) => ({
       x: x * aspect * fit.scale + fit.x,
@@ -576,7 +588,14 @@ export function compareWithPhoto(
     const [first] = pairs;
     if (first === undefined) continue;
     const offs = pairs.map(([photo, { parent, depth, ...model }]) =>
-      shiftOf(photo, model, carriedBy(parent, model), depth, COMPARE.point * longest),
+      shiftOf(
+        photo,
+        model,
+        isOnWrong(parent) ? carriedBy(parent, model) : { x: [0, 0], y: [0, 0] },
+        depth,
+        COMPARE.point * longest,
+        { ends: COMPARE.ends },
+      ),
     );
     found.push({
       level: depthOf(first[1].parent) + 1,
