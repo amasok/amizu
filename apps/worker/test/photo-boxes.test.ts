@@ -38,13 +38,18 @@ const changed = (change: (pattern: Loose) => void) => {
 const BEAR = patternOf(bear);
 const sc = (n: number) => ({ yarn: 'A', ops: [{ st: 'sc', n }] });
 
-/** 実物が `pattern` の形のときに、写真から読める枠。写真は縦長で、作品は高さの半分ほどに写る */
+/** 実物が `pattern` の形のときに、写真から読める枠。写真は縦長で、作品は高さの `fill` 倍に写る */
 const PHOTO = { width: 1200, height: 1600 };
-function read(pattern: Pattern, view: PhotoBoxes['view'] = 'front', pitch = 8): PhotoBoxes {
+function read(
+  pattern: Pattern,
+  view: PhotoBoxes['view'] = 'front',
+  pitch = 8,
+  fill = 0.5,
+): PhotoBoxes {
   const assembly = assemblePattern(pattern, { stitches: false });
   const seen = photograph(pattern, assembly, view, pitch);
   if (seen === null) throw new Error('写らない');
-  const scale = 0.5 / (seen.whole.top - seen.whole.bottom);
+  const scale = fill / (seen.whole.top - seen.whole.bottom);
   const middle = (seen.whole.top + seen.whole.bottom) / 2;
   const at = (x: number, y: number) => ({
     x: 0.45 + (x * scale * PHOTO.height) / PHOTO.width,
@@ -231,6 +236,114 @@ describe('違うところ', () => {
   });
 });
 
+describe('許す幅', () => {
+  /** 大きく写した写真 */
+  const close = (pattern: Pattern) => read(pattern, 'front', 8, 0.72);
+  /** 耳だけが長い作品 */
+  const eared = (body: number, leg: number) =>
+    changed((pattern) => {
+      partOf(pattern, 'ear').rounds.push(...Array.from({ length: 24 }, () => sc(12)));
+      for (const at of partOf(pattern, 'ear').placements) at.tilt = 40;
+      partOf(pattern, 'body').rounds.splice(6, 0, ...Array.from({ length: body }, () => sc(30)));
+      partOf(pattern, 'leg').rounds.push(...Array.from({ length: leg }, () => sc(12)));
+      for (const { placements } of pattern.parts as { placements?: Record<string, unknown>[] }[]) {
+        for (const at of placements ?? []) {
+          if (at.to === 'body' && Number(at.round) > 6) at.round = Number(at.round) + body;
+        }
+      }
+    });
+
+  it('長い耳のある作品でも、短い胴を合っていると言わない', () => {
+    const comparison = compare(eared(0, 0), close(eared(2, 0)));
+    expect(differenceOf(comparison, 'body').offBy[0]?.height).toBeLessThan(-8);
+  });
+
+  it('打ち消し合う胴と足を、小さい差でも、組にして返す', () => {
+    const { whole, matched, slight, opposite } = compare(eared(0, 1), close(eared(1, 0)));
+    expect(whole.height).toBe(0);
+    expect(matched.parts).toEqual(expect.arrayContaining(['body', 'leg']));
+    expect(slight?.find(({ part }) => part === 'body')?.height).toBeLessThan(-4);
+    expect(slight?.find(({ part }) => part === 'leg')?.height).toBeGreaterThan(4);
+    expect(opposite).toEqual([{ short: 'body', long: 'leg' }]);
+    expect(compare(BEAR, read(BEAR))).not.toHaveProperty('slight');
+    expect(compare(BEAR, read(BEAR))).not.toHaveProperty('opposite');
+  });
+
+  it('正解の編み図なら、枠と点を ±0.01 ずつ読み違えても、差と言うのは 5% まで', () => {
+    let seed = 1;
+    const next = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const off = (value: number) => value + (next() * 2 - 1) * 0.01;
+    let [items, wrong] = [0, 0];
+    for (const view of ['front', 'side'] as const) {
+      const right = read(BEAR, view);
+      for (let i = 0; i < 40; i += 1) {
+        const box = (one: Record<'left' | 'top' | 'right' | 'bottom', number>) => ({
+          left: off(one.left),
+          top: off(one.top),
+          right: off(one.right),
+          bottom: off(one.bottom),
+        });
+        const { differences, more } = compare(BEAR, {
+          ...right,
+          whole: box(right.whole),
+          parts: right.parts.map((part) => ({ ...part, boxes: part.boxes.map(box) })),
+          accessories: right.accessories.map(({ id, points }) => ({
+            id,
+            points: points.map(({ x, y }) => ({ x: off(x), y: off(y) })),
+          })),
+        });
+        items += right.parts.length + right.accessories.length;
+        wrong += differences.length + (more ?? 0);
+      }
+    }
+    expect(wrong / items).toBeLessThan(0.05);
+  });
+});
+
+describe('途中の幅', () => {
+  const HEAD = 'head';
+  /** 頭の、写真に写る途中の幅。`read` と同じ縮尺 */
+  const widthsOf = (pattern: Pattern) => {
+    const assembly = assemblePattern(pattern, { stitches: false });
+    const seen = photograph(pattern, assembly, 'front');
+    const index = assembly.pieces.findIndex(({ part }) => part === HEAD);
+    const widths = seen?.pieces[index]?.widths;
+    if (!seen || !widths) throw new Error('頭が写らない');
+    const perMm = (0.5 / (seen.whole.top - seen.whole.bottom)) * (PHOTO.height / PHOTO.width);
+    return widths.map((width) => width && width * perMm) as [number, number, number];
+  };
+  const withWidths = (widths: (number | null)[]) => {
+    const photo = read(BEAR);
+    return photoSchema.parse({
+      ...photo,
+      parts: photo.parts.map((part) => (part.id === HEAD ? { ...part, widths } : part)),
+    });
+  };
+
+  it('枠が同じでも、丸みが違えば、高さごとの差を返す。読めない高さは比べない', () => {
+    const [top, middle, bottom] = widthsOf(BEAR);
+    expect(idsOf(compare(BEAR, withWidths([top, middle, bottom])))).toEqual([]);
+    const pointed = compare(BEAR, withWidths([0.6 * top, null, bottom]));
+    expect(idsOf(pointed)).toEqual([HEAD]);
+    const { widths, offBy } = differenceOf(pointed, HEAD);
+    expect(widths?.[0]).toBeGreaterThan(8);
+    expect(widths?.[1]).toBeNull();
+    expect(Math.abs(widths?.[2] ?? 99)).toBeLessThan(1);
+    expect(Math.abs(offBy[0]?.width ?? 99)).toBeLessThan(1);
+    expect(idsOf(compare(BEAR, withWidths([null, null, null])))).toEqual([]);
+  });
+
+  it('幅の代わりに位置を書いたら、場所で断る', () => {
+    const photo = withWidths([0.9, 0.9, 0.9]);
+    const result = compareWithPhoto(BEAR, assemblePattern(BEAR, { stitches: false }), photo);
+    const at = photo.parts.findIndex(({ id }) => id === HEAD);
+    expect(result).toMatchObject({
+      ok: false,
+      message: expect.stringContaining(`photo.parts[${String(at)}] の widths`) as unknown,
+    });
+  });
+});
+
 describe('edit_pattern', () => {
   let server: Server;
   let client: Connected;
@@ -267,6 +380,43 @@ describe('edit_pattern', () => {
     expect(
       await edit(1, { dryRun: true }, [{ action: 'remove_accessory', id: 'eye' }]),
     ).not.toHaveProperty('comparison');
+  });
+
+  it('さし鼻の kind を safety-nose と書いても、nose として保存する', async () => {
+    const nose = {
+      id: 'snout',
+      kind: 'safety-nose',
+      name: 'さし鼻',
+      sizeMm: 9,
+      placements: [{ to: 'head', round: 6, angle: 0 }],
+    };
+    const pattern = { ...bear, accessories: [...(bear.accessories ?? []), nose] };
+    expect(await edit(0, {}, [{ action: 'set_pattern', pattern }])).toMatchObject({ saved: true });
+    const added = [{ action: 'add_accessory', value: { ...nose, id: 'snout2' } }];
+    expect(await edit(1, {}, added)).toMatchObject({ saved: true });
+    const saved = (await call(client, 'get_pattern', { workId })) as {
+      pattern: { accessories: { id: string; kind: string }[] };
+    };
+    const kinds = new Map(saved.pattern.accessories.map(({ id, kind }) => [id, kind]));
+    expect([kinds.get('snout'), kinds.get('snout2')]).toEqual(['nose', 'nose']);
+    const unknown = { ...nose, id: 'other', kind: 'toString' };
+    expect(messageOf(await edit(2, {}, [{ action: 'add_accessory', value: unknown }]))).toContain(
+      'embroidery',
+    );
+  });
+
+  it('高さの警告は、写真と比べたときだけ、飾りの段で合わせないように言う', async () => {
+    workId = (
+      await server
+        .person('a@example.com')
+        .create({ size: { heightMm: 400, widthMm: null, depthMm: null } })
+    ).id;
+    const warningsOf = async (more: object) =>
+      ((await edit(0, { dryRun: true, ...more })) as { warnings: string[] }).warnings.join();
+    expect(await warningsOf({ photo: read(BEAR) })).toContain('飾りの段では合わせません');
+    const plain = await warningsOf({});
+    expect(plain).toContain('登録の高さより');
+    expect(plain).not.toContain('comparison');
   });
 
   it('知らない ID・重なった ID・離れた枠は、場所で断り、保存しない。書いた文字列は返さない', async () => {

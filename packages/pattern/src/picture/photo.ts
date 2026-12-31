@@ -37,6 +37,8 @@ export type SeenPiece = {
   depth: number;
   /** 枠の左右の端と、上下の端の、奥行きの差 (mm)。大きいほど、撮った向きの違いで枠の幅と高さが変わる */
   lean: { width: number; height: number };
+  /** 見えている枠の、上から `GIRTHS` の高さでの幅。ほかの部品と接していて、自分の縁が分からなければ null */
+  widths: (number | null)[];
   /** 陰になる所も入れた枠の広さのうち、見えている枠の割合 */
   share: number;
 };
@@ -49,6 +51,9 @@ export type Photographed = {
   accessories: (Spot | null)[];
   camera: Camera;
 };
+
+/** 部品の丸みを見る高さ。見えている枠の上の端を 0、下の端を 1 とする */
+const GIRTHS = [0.25, 0.5, 0.75] as const;
 
 const EFFORT = {
   /** 絵の 1 辺 (ピクセル)。1 ピクセルが、作品の 0.5% ほど */
@@ -141,7 +146,7 @@ export const photograph = (
     if (Math.min(widthOf(frame), heightOf(frame)) * scale < EDGE_ON) {
       // 塗られた所があれば見えている。その縁は、自分の真ん中より手前にあることがある
       if ((boxes[i]?.east ?? -1) >= 0 || isSeen(project(piece.position)))
-        seen[index] = { frame, anchor, depth, lean, share: 1 };
+        seen[index] = { frame, anchor, depth, lean, widths: GIRTHS.map(() => null), share: 1 };
       return;
     }
     const box = boxes[i];
@@ -154,7 +159,13 @@ export const photograph = (
       bottom: snap(y - (box.south + 0.5 - cell / 2) / scale, frame.bottom),
       top: snap(y - (box.north - 0.5 - cell / 2) / scale, frame.top),
     };
-    seen[index] = { frame: visible, anchor, depth, lean, share: areaOf(visible) / areaOf(frame) };
+    const widths = GIRTHS.map((at) => {
+      const row = Math.round(box.north + at * (box.south - box.north));
+      const across = openWidth(owners.subarray(row * cell, (row + 1) * cell), i + 1, box);
+      return across && across / scale;
+    });
+    const share = areaOf(visible) / areaOf(frame);
+    seen[index] = { frame: visible, anchor, depth, lean, widths, share };
   });
 
   return {
@@ -204,6 +215,18 @@ const projectAll = ({ points }: Placed, project: (point: Vec3) => Vec3) => {
     height: Math.abs(depths.top - depths.bottom),
   };
   return { frame, depth: (near + far) / 2, lean };
+};
+
+/** 横 1 行の中で、`own` の左の端から右の端まで。どちらかの端が背景でなければ、陰の縁かもしれないので null */
+const openWidth = (
+  row: Uint16Array,
+  own: number,
+  { west, east }: { west: number; east: number },
+): number | null => {
+  let [from, to] = [west, east];
+  while (from <= to && row[from] !== own) from += 1;
+  while (to >= from && row[to] !== own) to -= 1;
+  return from > to || (row[from - 1] ?? 0) !== 0 || (row[to + 1] ?? 0) !== 0 ? null : to - from + 1;
 };
 
 /** 描いた順の、塗った点の範囲 */

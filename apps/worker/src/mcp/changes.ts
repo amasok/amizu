@@ -106,6 +106,18 @@ const isFields = (value: unknown): value is Fields =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const idOf = (value: unknown) => (isFields(value) ? value['id'] : undefined);
 
+/** 付属品の `kind` の、よくある書き間違い。商品の呼び名から書かれる */
+const KIND_ALIASES = new Map<unknown, string>([['safety-nose', 'nose']]);
+const withKnownKind = (accessory: unknown) => {
+  const kind = isFields(accessory) ? KIND_ALIASES.get(accessory['kind']) : undefined;
+  return isFields(accessory) && kind !== undefined ? { ...accessory, kind } : accessory;
+};
+/** 決まった名前に直す。形の間違いは、後で `parsePattern` が断る */
+const withKnownKinds = (pattern: unknown) =>
+  isFields(pattern) && Array.isArray(pattern['accessories'])
+    ? { ...pattern, accessories: pattern['accessories'].map(withKnownKind) }
+    : pattern;
+
 /**
  * 変更を上から順に当てる。`before` は書き換えない。`restored` は、`restore_version` で戻す版の編み図。
  * 段の番号は、前の変更を当てた後の番号。1 つでも当てられなければ、そこでやめる
@@ -131,7 +143,7 @@ export function applyChanges(
       return { ok: false, change: index, message: error.message };
     }
   }
-  return { ok: true, pattern };
+  return { ok: true, pattern: withKnownKinds(pattern) };
 }
 
 function apply(before: unknown, change: Exclude<Change, { action: 'restore_version' }>): unknown {

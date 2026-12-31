@@ -26,6 +26,8 @@ const LIMITS = {
   side: 0.002,
   /** 部品と付属品の真ん中が、全体の枠からこれより外へ出ていれば、読み違いとして断る。全体の枠の大きさに対する割合 */
   outside: 0.15,
+  /** 途中の幅が、枠の幅のこの倍を (読み取りの誤差も足して) 超えていれば、読み違いとして断る */
+  widths: 1.25,
 } as const;
 
 const COMPARE = {
@@ -35,12 +37,24 @@ const COMPARE = {
   most: 5,
   /** 目分量で読んだ枠と、レンズの違いで出るずれ。作品のいちばん長い辺に対する割合 */
   base: 0.04,
+  /** 許す幅の上限。部品の幅か高さに対する割合。長い耳のある作品で、短い胴まで合っていると言わないため */
+  own: 0.11,
+  /** 目分量で読んだ枠の、1 つの辺のずれ (0.01 ほど) に、少し余裕を足したもの。写真の高さか幅に対する割合。許す幅は、これで出る差より狭くしない */
+  read: 0.011,
+  /** 途中の幅は、読む高さもずれるので、`read` で出る差をこの倍に見る */
+  bulge: 1.15,
+  /** 付属品の点の、`base` の代わり。点は枠より読みやすい */
+  point: 0.025,
   /** 写真の向きは、正面のつもりでも数度ずれる。真ん中より手前か奥にあるものほど、大きくずれて写る (度) */
   yaw: 5,
   pitch: 7,
+  /** 合っているとした部品でも、`read` で出るいちばん大きい差のこの割合を超えれば、数字を伝える */
+  slight: 0.65,
+  /** 真ん中の高さが、相手の高さのこの割合より離れていれば、縦につながっているとみなす */
+  stacked: 0.4,
   /** 大部分が陰になる部品の枠は、向きが少し違うだけで大きく変わる。許すずれを、この倍まで広げる */
   covered: 3,
-  /** 3D で見えている枠の割合が、これより小さければ伝える。大きさの差が、陰のせいかもしれない */
+  /** 3D で見えている枠の割合が、これより小さければ伝え、許すずれも広げる。差が、陰のせいかもしれない */
   shown: 0.8,
   /** 縮尺が同じとみなす違い */
   alike: 0.04,
@@ -81,7 +95,21 @@ export const photoSchema = z
         .describe('見下ろす角度 (度)。水平なら 0。分からなければ省く'),
       whole: boxSchema.describe('作品全体。付属品・ひも・影は入れない'),
       parts: z
-        .array(z.strictObject({ id, boxes: z.array(boxSchema).min(1).max(LIMITS.each) }, STRICT))
+        .array(
+          z.strictObject(
+            {
+              id,
+              boxes: z.array(boxSchema).min(1).max(LIMITS.each),
+              widths: z
+                .tuple([across.nullable(), across.nullable(), across.nullable()])
+                .optional()
+                .describe(
+                  '太い部品の丸み。boxes の 1 つ目の、上から 1/4・1/2・3/4 の高さでの、輪郭の幅 (右端 - 左端)。ほかの部品と重なって端が見えない高さは null',
+                ),
+            },
+            STRICT,
+          ),
+        )
         .min(1)
         .max(LIMITS.parts)
         .describe('部品ごとの、見えている所の枠。左右にあれば 2 つ。陰の所は入れない'),
@@ -107,6 +135,7 @@ interface Difference {
   /** 3D で、部品の枠のうち陰に隠れている割合 (%) */
   covered?: number;
 }
+type Size = { width: number; height: number };
 /** 編み図を 1 つ変えたときの、写真の中での変わり方 (mm) */
 interface Step {
   round: { right: number; up: number };
@@ -116,11 +145,16 @@ export interface Comparison {
   whole: { width: number; height: number };
   wholeNote?: string;
   differences: (
-    { part: string; offBy: Difference[]; step: Step } | { accessory: string; offBy: Difference[] }
+    | { part: string; offBy: Difference[]; widths?: (number | null)[]; step: Step }
+    | { accessory: string; offBy: Difference[] }
   )[];
   /** 載せきれなかった、差のある部品と付属品の数 */
   more?: number;
   matched: { parts: string[]; accessories: string[] };
+  /** `matched` の部品のうち、読み取りの誤差より大きい差が残ったもの。1 個あたりの平均 (mm) */
+  slight?: ({ part: string } & Partial<Size>)[];
+  /** 縦につながる部品の、高さの差が逆向きのもの。全体の高さには出ない */
+  opposite?: { short: string; long: string }[];
   unseen?: (({ part: string } | { accessory: string }) & { photo: number; seen: number })[];
   read: string;
 }
@@ -128,7 +162,7 @@ export type Compared =
   { ok: true; comparison: Comparison | { note: string } } | { ok: false; message: string };
 
 const READ =
-  'whole は作品全体、offBy は部品 1 個ずつの、3D から写真を引いた mm。right と up が正なら 3D が写真より右と上、width と height が正なら 3D のほうが大きい。付けた相手のずれと大きさの差で一緒に動く分は、right と up から除いてある。differences は土台に近い順なので、上から直す。大きさが合っていて right か up だけが大きければ、付け方 (round・angle・tilt)。大きさが違えば、まず絵で向きを見て、向きが合っていれば段と目。covered は 3D で陰に隠れている割合 (%) で、大きければ付け方を先に見る。写真でほかの部品に隠れる端も width と height の差に出るので、隠している部品の付け方が違えば、そちらを先に直す。step.round は真っすぐ編む 1 段で伸びる mm (写真の横と縦)、step.stitch はいちばん太い段の 1 目で変わる太さの mm。matched は、目分量と撮り方で出る差しかないので直さない。unseen は、写真にあるのに 3D では陰になるか、個数が足りないもの';
+  'whole は作品全体、offBy は部品 1 個ずつの、3D から写真を引いた mm。right と up が正なら 3D が写真より右と上、width と height が正なら 3D のほうが大きい。付けた相手のずれと大きさの差で一緒に動く分は、right と up から除いてある。differences は土台に近い順なので、上から直す。大きさが合っていて right か up だけが大きければ、付け方 (round・angle・tilt)。大きさが違えば、まず絵で向きを見て、向きが合っていれば段と目。widths は上から 1/4・1/2・3/4 の高さでの幅の差で、増し目と減らし目の場所を直す。covered は 3D で陰に隠れている割合 (%) で、大きければ付け方を先に見る。写真でほかの部品に隠れる端も width と height の差に出るので、隠している部品の付け方が違えば、そちらを先に直す。step.round は真っすぐ編む 1 段で伸びる mm (写真の横と縦)、step.stitch はいちばん太い段の 1 目で変わる太さの mm。matched は直さない。ただし slight (matched に残る小さい差) は、枠を読み直しても同じなら直してよい。opposite は、縦につながる short が短く long が長い組で、全体の高さには出ない。matched でも両方を一緒に直す。unseen は、写真にあるのに 3D では陰になるか、個数が足りないもの';
 const ASPECT_NOTE =
   '全体の縦横の比の差は、撮り方だけでも出る大きさ。これを合わせるために目数や段数を変えない';
 const LARGE = '段・部品・付属品が多いので、写真と比べられません。寸法だけで確かめてください';
@@ -260,9 +294,12 @@ function align(
   const matched = pairsBy(fit);
   return {
     fit,
-    parts: given.map(({ id: own, boxes }, i) => ({
+    parts: given.map(({ id: own, boxes, widths }, i) => ({
       id: own,
       given: boxes.length,
+      widths: widths?.map((width) => (width === null ? null : width * aspect * scale)),
+      /** `widths` を読んだ枠 */
+      measured: parts[i]?.photos[0],
       pairs: matched[i] ?? [],
     })),
   };
@@ -316,6 +353,15 @@ function wrongIn(pattern: Pattern, { whole, parts, accessories }: PhotoBoxes): s
     }
     return null;
   };
+  // 幅の代わりに、右の端の位置を書いたとき
+  const wide = parts.findIndex(({ boxes: [box], widths }) =>
+    widths?.some(
+      (width) => box && (width ?? 0) > LIMITS.widths * (box.right - box.left) + 4 * COMPARE.read,
+    ),
+  );
+  if (wide >= 0) {
+    return `photo.parts[${String(wide)}] の widths が、boxes の 1 つ目の幅より大きいです。端の位置ではなく、幅 (右端 - 左端) を書いてください`;
+  }
   return (
     check(
       'parts',
@@ -383,21 +429,51 @@ export function compareWithPhoto(
 
   const longest = Math.max(widthOf(seen.whole), heightOf(seen.whole));
   const base = COMPARE.base * longest;
+  /** 目分量で読んだだけで出る、枠の幅と高さの差 (mm)。両端が逆へずれたとき */
+  const unread = {
+    width: 2 * COMPARE.read * aspect * fit.scale,
+    height: 2 * COMPARE.read * fit.scale,
+  };
+  /** 許す大きさの差 (mm)。`turned` は、写真の向きのずれで出る分 */
+  const allowed = (own: number, turned: number, least: number) =>
+    Math.max(Math.min(base + turned, COMPARE.own * own), Math.hypot(least, turned));
   /** ずれと、目分量で出るずれの何倍か */
   const shiftOf = (
     photo: { x: number; y: number },
     model: { x: number; y: number },
     carried: Carried,
     depth: number,
+    base: number,
     loose = 1,
   ) => {
     const right = beyond(model.x - photo.x, carried.x);
     const up = beyond(model.y - photo.y, carried.y);
     const size = Math.max(
-      Math.abs(right) / (base + Math.abs(depth) * sine(COMPARE.yaw)),
-      Math.abs(up) / (base + Math.abs(depth) * sine(COMPARE.pitch)),
+      Math.abs(right) / (Math.max(base, unread.width) + Math.abs(depth) * sine(COMPARE.yaw)),
+      Math.abs(up) / (Math.max(base, unread.height) + Math.abs(depth) * sine(COMPARE.pitch)),
     );
     return { right, up, size: size / loose };
+  };
+
+  /** 途中の高さの幅の差 (mm) と、許す差の何倍か。陰で縁が動いた高さは null */
+  const bulgeOf = (
+    given: readonly (number | null)[] | undefined,
+    pair: { widths: readonly (number | null)[]; share: number } | undefined,
+  ): { size: number; widths: (number | null)[] } => {
+    if (!given || !pair || pair.share < COMPARE.shown) return { size: 0, widths: [] };
+    const both = given.map((photo, i) => {
+      const model = pair.widths[i] ?? null;
+      if (photo === null || model === null) return null;
+      const off = model - photo;
+      return {
+        off,
+        size: Math.abs(off) / allowed(Math.max(model, photo), 0, COMPARE.bulge * unread.width),
+      };
+    });
+    return {
+      size: Math.max(0, ...both.map((one) => one?.size ?? 0)),
+      widths: both.map((one) => one && tenth(one.off)),
+    };
   };
 
   const depthOf = (index: number): number => {
@@ -405,28 +481,42 @@ export function compareWithPhoto(
     return parent === null ? 0 : 1 + depthOf(parent);
   };
   const found: { level: number; size: number; item: Comparison['differences'][number] }[] = [];
+  /** 部品ごとの、読み取りの誤差より大きい大きさの差 (mm)。小さければ 0 */
+  const sizes = new Map<string, Size>();
   const unseen: NonNullable<Comparison['unseen']> = [];
-  for (const { id: own, given, pairs } of parts) {
+  for (const { id: own, given, widths, measured, pairs } of parts) {
     if (pairs.length < given) unseen.push({ part: own, photo: given, seen: pairs.length });
     const [first] = pairs;
     if (first === undefined) continue;
-    const offs = pairs.map(({ photo: own, model: frame, index, anchor, depth, lean, share }) => {
-      const photo = fitted(own, fit);
-      const loose = Math.min(COMPARE.covered, 1 / Math.max(share, 1e-3));
+    const offs = pairs.map(({ photo: read, model: frame, index, anchor, depth, lean, share }) => {
+      const photo = fitted(read, fit);
+      const loose = Math.min(
+        COMPARE.covered,
+        share < COMPARE.shown ? 1 / Math.max(share, 1e-3) : 1,
+      );
       const parent = assembly.pieces[index]?.parent ?? null;
       const shift = shiftOf(
         middleOf(photo),
         middleOf(frame),
         carriedBy(parent, anchor ?? middleOf(frame)),
         depth,
+        base,
         loose,
       );
       const [width, height] = [widthOf(frame) - widthOf(photo), heightOf(frame) - heightOf(photo)];
       const size =
         Math.max(
-          Math.abs(width) / (base + lean.width * sine(COMPARE.yaw)),
-          Math.abs(height) / (base + lean.height * sine(COMPARE.pitch)),
+          Math.abs(width) / allowed(widthOf(photo), lean.width * sine(COMPARE.yaw), unread.width),
+          Math.abs(height) /
+            allowed(heightOf(photo), lean.height * sine(COMPARE.pitch), unread.height),
         ) / loose;
+      const clear = (value: number, least: number) =>
+        Math.abs(value) > COMPARE.slight * least * loose ? value / pairs.length : 0;
+      const sum = sizes.get(own) ?? { width: 0, height: 0 };
+      sizes.set(own, {
+        width: sum.width + clear(width, unread.width),
+        height: sum.height + clear(height, unread.height),
+      });
       return {
         size: Math.max(shift.size, size),
         offBy: {
@@ -439,16 +529,21 @@ export function compareWithPhoto(
       };
     });
     const { index } = first;
+    const bulge = bulgeOf(
+      widths,
+      pairs.find(({ photo }) => photo === measured),
+    );
     const piece = assembly.pieces[index];
     const shape = piece && assembly.shapes[piece.shape];
     const part = piece && pattern.parts[piece.shape];
     if (!shape || !part) continue;
     found.push({
       level: depthOf(index),
-      size: Math.max(...offs.map(({ size }) => size)),
+      size: Math.max(bulge.size, ...offs.map(({ size }) => size)),
       item: {
         part: own,
         offBy: offs.map(({ offBy }) => offBy),
+        ...(bulge.size > 1 && { widths: bulge.widths }),
         step: stepOf(seen, piece, shape, stitchCounts(part)),
       },
     });
@@ -469,7 +564,7 @@ export function compareWithPhoto(
     const [first] = pairs;
     if (first === undefined) continue;
     const offs = pairs.map(([photo, { parent, depth, ...model }]) =>
-      shiftOf(photo, model, carriedBy(parent, model), depth),
+      shiftOf(photo, model, carriedBy(parent, model), depth, COMPARE.point * longest),
     );
     found.push({
       level: depthOf(first[1].parent) + 1,
@@ -485,6 +580,29 @@ export function compareWithPhoto(
     found.filter(({ size }) => size > 1),
     found.filter(({ size }) => size <= 1),
   ];
+  const slight = same.flatMap(({ item }) => {
+    const size = 'part' in item ? sizes.get(item.part) : undefined;
+    if (!('part' in item) || !size || (size.width === 0 && size.height === 0)) return [];
+    return [
+      {
+        part: item.part,
+        ...(size.width !== 0 && { width: tenth(size.width) }),
+        ...(size.height !== 0 && { height: tenth(size.height) }),
+      },
+    ];
+  });
+  const opposite = parts.flatMap(({ id: own, pairs: [first] }) => {
+    const parent = first && assembly.pieces[first.index]?.parent;
+    const under = parent == null ? undefined : frames.get(parent);
+    const by = parent == null ? undefined : assembly.pieces[parent]?.part;
+    if (!first || !under || by === undefined) return [];
+    // 横に付けた腕などは、高さが違っても全体の高さを変えない
+    const gap = Math.abs(middleOf(first.model).y - middleOf(under.model).y);
+    if (gap < COMPARE.stacked * heightOf(under.model)) return [];
+    const [a, b] = [sizes.get(own)?.height ?? 0, sizes.get(by)?.height ?? 0];
+    if (a * b >= 0) return [];
+    return [a < 0 ? { short: own, long: by } : { short: by, long: own }];
+  });
   const shown = differing.toSorted((a, b) => b.size - a.size).slice(0, COMPARE.most);
   const [width, height] = [widthOf(photoWhole) * fit.scale, heightOf(photoWhole) * fit.scale];
   const stretch = (widthOf(seen.whole) / heightOf(seen.whole)) * (height / width);
@@ -505,6 +623,8 @@ export function compareWithPhoto(
         parts: same.flatMap(({ item }) => ('part' in item ? [item.part] : [])),
         accessories: same.flatMap(({ item }) => ('accessory' in item ? [item.accessory] : [])),
       },
+      ...(slight.length > 0 && { slight }),
+      ...(opposite.length > 0 && { opposite }),
       ...(unseen.length > 0 && { unseen }),
       read: READ,
     },

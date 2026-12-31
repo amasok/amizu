@@ -246,9 +246,6 @@ async function editPattern(
   );
   if (!draft.ok) return failed(draft.problem);
   const { pattern, calculated, assembly } = draft;
-  const height = checkHeight(heights, calculated.size);
-  const heightCheck = height && { heightCheck: height.heightCheck };
-  const warnings = [...draft.warnings, ...(height?.warnings ?? [])];
   const isComparing = dryRun && photo !== undefined;
   if (!isComparing && saved && saved.pattern === JSON.stringify(pattern)) {
     return problem('いまの版と同じ内容なので、保存しません。');
@@ -258,6 +255,13 @@ async function editPattern(
     return failed({ error: 'invalid_photo', message: compared.message });
   }
   const comparison = compared && { comparison: compared.comparison };
+  const height = checkHeight(
+    heights,
+    calculated.size,
+    compared && 'differences' in compared.comparison,
+  );
+  const heightCheck = height && { heightCheck: height.heightCheck };
+  const warnings = [...draft.warnings, ...(height?.warnings ?? [])];
   if (dryRun) {
     return json({ saved: false, base, calculated, ...heightCheck, ...comparison, warnings });
   }

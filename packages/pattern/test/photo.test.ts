@@ -144,3 +144,31 @@ it('部品の裏の付属品は、見えないとみなす', () => {
   expect(accessories[0]?.x).toBeGreaterThan(0);
   expect(accessories[1]).toBeNull();
 });
+
+it('途中の幅は、上から順。ほかの部品と重なって縁が見えない高さは null', () => {
+  const cone = {
+    ...tube('cone', 6, 1),
+    top: 'start',
+    rounds: Array.from({ length: 12 }, (_, i) => ({
+      yarn: 'A',
+      ops:
+        i === 0
+          ? [{ st: 'sc', n: 6 }]
+          : [
+              { st: 'sc', n: 3 * i },
+              { repeat: 3, ops: [{ st: 'inc' }] },
+            ],
+    })),
+  };
+  const [seen] = shoot(withParts([cone]), 'front', 0).of('cone');
+  const [top, middle, bottom] = seen?.widths ?? [];
+  const width = seen ? widthOf(seen.frame) : NaN;
+  expect(top).toBeLessThan(0.75 * (middle ?? NaN));
+  expect(middle).toBeLessThan(0.85 * (bottom ?? NaN));
+  expect(bottom).toBeLessThan(width);
+
+  const wing = tube('wing', 12, 6, { placements: [{ to: 'body', round: 6, angle: 90 }] });
+  const [body] = shoot(withParts([tube('body', 36, 24), wing]), 'front', 0).of('body');
+  expect(body?.widths[0]).toBeCloseTo(body ? widthOf(body.frame) : NaN, -1);
+  expect(body?.widths[2]).toBeNull();
+});
