@@ -25,7 +25,7 @@ const length = z.number().min(0.01).max(1);
 export const measuredSchema = z
   .strictObject(
     {
-      view: z.enum(OUTLINE_VIEWS).describe('写真の向き'),
+      view: z.enum(OUTLINE_VIEWS).describe('写真の向き。side は、正面が右を向く側から見る'),
       whole: z
         .strictObject(
           {
@@ -95,6 +95,8 @@ const TOLERANCE = {
 } as const;
 /** 軸がこれより向きにそろっていれば、段の数が高さに、目の数が幅になるとみなす */
 const ALIGNED = 0.8;
+/** 全体の幅か高さの、この割合より大きい部品は、それだけで全体を決めているとみなす */
+const DECIDES = 0.97;
 
 type Item = {
   item: string;
@@ -105,6 +107,8 @@ type Item = {
   difference: number | null;
   hint?: string;
 };
+/** `isOff` は、差が誤差より大きいか */
+type Found = Item & { isOff: boolean };
 export type Comparison = { view: OutlineView; items?: Item[]; note: string };
 
 const TOO_LARGE =
@@ -114,8 +118,11 @@ const CLOSE =
   '大きな差はありません。部品の抜けと形 (裾・底・口) は、数字に出ないので絵で確かめてください';
 const PREFER =
   'hint は目安です。メモの編み方や、実物で数えた目数・段数が分かっていれば、そちらを優先してください';
-const WHOLE_FIRST =
-  '先に whole.width を直してください (高さと幅のうち、実寸の記録と合わないほう)。高さで測る項目の差はそれで変わるので、hint は直した後に出します';
+const IN_ORDER =
+  'hint は、元になる差から順に出します。直すと、ほかの差も変わります。直してからもう一度比べてください';
+const TOO_FINE =
+  '誤差より大きい差がありますが、段や目の数では、これより細かく合わせられません。絵で確かめてください';
+const NO_ITEMS = '比べる項目がありません。写真から読んだ比率を書いてください';
 const UNSEEN = 'この向きの 3D では見えません。付ける所か、写真の向きを確かめてください';
 
 const thousandth = (value: number) => Math.round(value * 1_000) / 1_000;
@@ -140,29 +147,64 @@ export function compareWithPhoto(
   const outline = outlineOf(pattern, assembly, view, new Set(without));
   if (outline === null) return { ok: true, comparison: { view, note: NOTHING } };
 
-  const scene: Scene = { pattern, assembly, outline, view, without: new Set(without) };
-  const wholeItems = compareWhole(scene, whole);
-  const isFirst = wholeItems.some(({ item, hint }) => item === 'whole.width' && hint);
-  const items = [
-    ...wholeItems,
+  const base = { pattern, assembly, outline, view, without: new Set(without) };
+  const scene: Scene = { ...base, scale: scaleOf(base, whole.width, parts) };
+  const found = inOrder(scene, [
+    ...compareWhole(scene, whole, parts),
     ...parts.flatMap((part) => comparePart(scene, part)),
     ...accessories.flatMap((accessory) => compareAccessory(scene, accessory)),
-  ].map((item) => (isFirst && isByHeight(item) ? withoutHint(item) : item));
-  const note = items.some(({ hint }) => hint)
-    ? [...(isFirst && items.length > 1 ? [WHOLE_FIRST] : []), PREFER].join('。')
-    : CLOSE;
-  return { ok: true, comparison: { view, items, note } };
+  ]);
+  const items = found.map(({ item, photo, model, difference, hint }): Item => ({
+    item,
+    photo,
+    model,
+    difference,
+    ...(hint !== undefined && { hint }),
+  }));
+  return { ok: true, comparison: { view, items, note: noteOf(found) } };
 }
 
-/** 全体の高さを 1 とした項目。全体の高さが違えば、合っている部品でも差が出る */
-const isByHeight = ({ item, model }: Item) =>
-  model !== null && /\.(height|fromBottom|widestFromBottom)$/.test(item);
-const withoutHint = ({ item, photo, model, difference }: Item): Item => ({
+const withoutHint = ({ item, photo, model, difference, isOff }: Found): Found => ({
   item,
   photo,
   model,
   difference,
+  isOff,
 });
+
+function noteOf(items: readonly Found[]): string {
+  if (items.length === 0) return NO_ITEMS;
+  const off = items.filter(({ isOff }) => isOff);
+  if (off.length === 0) return CLOSE;
+  if (off.every(({ hint }) => hint === undefined)) return TOO_FINE;
+  return off.length > 1 ? `${IN_ORDER}。${PREFER}` : PREFER;
+}
+
+/**
+ * 元になる差の手がかりだけを残す。全体の縦横の比が違えば、ほかはどれも一緒にずれる。
+ * 付ける部品の大きさや、付ける段が違えば、付属品の位置と間隔もずれる
+ */
+function inOrder({ pattern }: Scene, items: readonly Found[]): Found[] {
+  const hinted = new Set(
+    items.flatMap(({ item, hint, model }) => (hint && model !== null ? [item] : [])),
+  );
+  const parentsOf = new Map(
+    pattern.accessories.map(({ id, placements }) => [id, placements.map(({ to }) => to)]),
+  );
+  const isLater = ({ item }: Found) => {
+    if (item === 'whole.width') return false;
+    if (hinted.has('whole.width')) return true;
+    const [kind, id = '', field] = item.split('.');
+    if (kind !== 'accessories') return false;
+    if (field === 'gap' && hinted.has(`accessories.${id}.fromBottom`)) return true;
+    return (parentsOf.get(id) ?? []).some(
+      (to) => hinted.has(`parts.${to}.width`) || hinted.has(`parts.${to}.height`),
+    );
+  };
+  return items.map((found) =>
+    found.model === null || !isLater(found) ? found : withoutHint(found),
+  );
+}
 
 /** 編み図にない ID か、同じ ID が 2 つあれば、わけ */
 function wrongIds({ parts, accessories }: Pattern, measured: Measured): string | null {
@@ -190,7 +232,48 @@ type Scene = {
   outline: Outline;
   view: OutlineView;
   without: ReadonlySet<string>;
+  /** 写真の全体の高さが、3D の何 mm にあたるか。決められなければ null */
+  scale: Scale | null;
 };
+/** `width` は、写真の全体の幅にあたる長さ (mm)。幅を測っていなければ null */
+type Scale = { height: number; width: number | null };
+
+/**
+ * 写真と 3D の縮尺。測った長さの多くが一致する縮尺を選ぶと、そこから外れた長さの部品が、直す部品だと分かる。
+ * 全体の幅や高さを縮尺にすると、1 つの部品が違うだけで、正しい部品までずれて見える。
+ * 3 つより少ないか、同じ数で割れたときは、どちらが正しいか決められない
+ */
+function scaleOf(
+  scene: Omit<Scene, 'scale'>,
+  width: number | undefined,
+  parts: NonNullable<Measured['parts']>,
+): Scale | null {
+  const { whole } = scene.outline;
+  const samples = [whole.height, ...(width === undefined ? [] : [whole.width / width])];
+  for (const part of parts) {
+    const seen = largestOf(scene, part.id)?.seen;
+    if (!seen) continue;
+    if (part.height !== undefined) samples.push(seen.height / part.height);
+    if (part.width !== undefined && width !== undefined) {
+      samples.push(seen.width / (part.width * width));
+    }
+  }
+  const isNear = (a: number, b: number) => Math.abs(a - b) <= TOLERANCE.length * Math.min(a, b);
+  const groups = samples
+    .map((one) => samples.filter((other) => isNear(one, other)))
+    .toSorted((a, b) => b.length - a.length);
+  const [most = []] = groups;
+  const isTied = groups.some(
+    (group) => group.length === most.length && !group.some((one) => most.includes(one)),
+  );
+  if (most.length < 3 || isTied) return null;
+  const height = mean(most);
+  return { height, width: width === undefined ? null : height * width };
+}
+
+/** 写真の比率にあたる長さ (mm)。縮尺を決められなければ、3D の全体に合わせる */
+const targetOf = ({ outline, scale }: Scene, side: 'width' | 'height', value: number) =>
+  value * (scale?.[side] ?? outline.whole[side]);
 
 /** 差が誤差より大きく、直せる手がかりがあるときだけ `hint` を付ける */
 const itemOf = (
@@ -199,54 +282,40 @@ const itemOf = (
   model: number,
   isOff: boolean,
   hintOf: () => string | null,
-): Item => {
+): Found => {
   const hint = isOff ? hintOf() : null;
   return {
     item,
     photo,
     model: thousandth(model),
     difference: thousandth(model - photo),
+    isOff,
     ...(hint !== null && { hint }),
   };
 };
-const unseen = (item: string, photo: number, hint = UNSEEN): Item => ({
+const unseen = (item: string, photo: number, hint = UNSEEN): Found => ({
   item,
   photo,
   model: null,
   difference: null,
+  isOff: true,
   hint,
 });
 
-function compareWhole(scene: Scene, { width, widestFromBottom }: NonNullable<Measured['whole']>) {
-  const { assembly, outline, without } = scene;
-  const { whole, pieces } = outline;
-  const items: Item[] = [];
+function compareWhole(
+  scene: Scene,
+  { width, widestFromBottom }: NonNullable<Measured['whole']>,
+  parts: NonNullable<Measured['parts']>,
+) {
+  const { assembly, outline } = scene;
+  const { whole } = outline;
+  const items: Found[] = [];
   if (width !== undefined) {
     const model = whole.width / whole.height;
     items.push(
-      itemOf('whole.width', width, model, isOffLength(width, model), () => {
-        // 高さは、立っている部品のうち、いちばん長く見えるもので直す
-        const tallest = assembly.pieces
-          .flatMap((piece, i) => {
-            const seen = pieces[i];
-            const isUpright = Math.abs(axesOf(piece).along[1]) >= ALIGNED;
-            return seen && isUpright && !without.has(piece.part) ? [{ piece, seen }] : [];
-          })
-          .toSorted((a, b) => b.seen.height - a.seen.height)[0]?.piece;
-        const [left, right] = whole.edges.map((edge) => assembly.pieces[edge]);
-        const height =
-          tallest && changeOf(scene, tallest, 'height', whole.width / width - whole.height);
-        // 1 段より細かい差
-        if (height === null) return null;
-        const ways = [
-          height,
-          left && left === right
-            ? changeOf(scene, left, 'width', whole.height * width - whole.width)
-            : `幅は ${idsAt(left, right)} の付ける所で決まっているので、そこも見る`,
-        ].filter((way) => way !== null && way !== undefined);
-        const shape = model < width ? '写真より縦に長い' : '写真より横に長い';
-        return `${shape}。高さか幅のどちらかを直す: ${ways.join('。または、')}`;
-      }),
+      itemOf('whole.width', width, model, isOffLength(width, model), () =>
+        shapeOf(scene, width, parts),
+      ),
     );
   }
   if (widestFromBottom !== undefined) {
@@ -269,7 +338,7 @@ function compareWhole(scene: Scene, { width, widestFromBottom }: NonNullable<Mea
           if (!left || left !== right || Math.abs(axesOf(left).along[1]) < ALIGNED) {
             return `いちばん太い所を${way}へ動かす。幅を決めている ${idsAt(left, right)} の、付ける所か形を見直す`;
           }
-          const rounds = Math.round(mm / riseOf(scene, left));
+          const rounds = Math.round(mm / straightOf(scene, left).rise);
           if (rounds === 0) return null;
           return `部品 ${left.part} のいちばん太い所を、約 ${String(rounds)} 段分${way}へ動かす (増やし目と減らし目の段の位置を変える)`;
         },
@@ -279,21 +348,92 @@ function compareWhole(scene: Scene, { width, widestFromBottom }: NonNullable<Mea
   return items;
 }
 
+/** 全体の縦横の比を写真に合わせる手がかり */
+function shapeOf(
+  scene: Scene,
+  width: number,
+  parts: NonNullable<Measured['parts']>,
+): string | null {
+  const { assembly, outline, view, without, scale } = scene;
+  const { whole, spans } = outline;
+  const shape = whole.width / whole.height < width ? '写真より縦に長い' : '写真より横に長い';
+  const waysOf = (ways: (string | null | undefined)[]) => {
+    const known = ways.filter((way) => way !== null && way !== undefined);
+    return known.length > 0 ? known.join('、または、') : null;
+  };
+
+  const own = parts.flatMap((part) => {
+    const largest = largestOf(scene, part.id);
+    if (!largest || scale === null) return [];
+    const { piece, seen } = largest;
+    const ways = (['width', 'height'] as const).flatMap((side) => {
+      const value = part[side];
+      if (value === undefined) return [];
+      const target = targetOf(scene, side, value);
+      const isOff = isOffLength(target / scale.height, seen[side] / scale.height);
+      return (isOff && changeOf(scene, piece, side, target - seen[side])) || [];
+    });
+    return [...new Set(ways)];
+  });
+  if (own.length > 0) {
+    return `${shape}。ほかの部品と大きさの比が合わない部品から直す: ${own.join('。')}`;
+  }
+
+  const counted = assembly.pieces.flatMap((piece, i) => {
+    const span = spans[i];
+    return span && !without.has(piece.part) ? [{ piece, span }] : [];
+  });
+  const upright = counted
+    .filter(({ piece }) => Math.abs(axesOf(piece).along[1]) >= ALIGNED)
+    .toSorted((a, b) => b.span.height - a.span.height);
+  const tallest = upright[0]?.piece;
+  // 同じ太さの部品 (胴と底など) は、一緒に直さないと全体の幅が変わらない
+  const wide = counted.filter(({ span }) => span.width >= DECIDES * whole.width);
+  const [widest] = wide.map(({ piece }) => piece);
+  if (!tallest && widest && isFacing(widest, view)) {
+    return `${shape}。正面を向いた円は、目の数を変えても縦横の比が変わらない。鎖から編み始める長円か、付ける向きを見直す`;
+  }
+  const height = tallest && changeOf(scene, tallest, 'height', whole.width / width - whole.height);
+  // 1 段より細かい差
+  if (height === null) return null;
+  const others = idsAt(
+    ...upright
+      .slice(1)
+      .map(({ piece }) => piece)
+      .filter((piece) => piece.part !== tallest?.part),
+  );
+  const more = height !== undefined && others !== '' ? ` (縦に並ぶ ${others} の高さも見る)` : '';
+  const [left, right] = whole.edges.map((edge) => assembly.pieces[edge]);
+  const across = widest
+    ? changeOf(
+        scene,
+        widest,
+        'width',
+        whole.height * width - whole.width,
+        wide.map(({ piece }) => piece),
+      )
+    : `幅は ${idsAt(left, right)} の付ける所で決まっているので、そこを見直す`;
+  const way = waysOf([height === undefined ? null : `${height}${more}`, across]);
+  return way === null ? null : `${shape}。高さか幅のどちらかを直す: ${way}`;
+}
+
+/** 見る人のほうを向いた部品。見えるのは断面なので、幅も高さも、目の数で決まる */
+const isFacing = (piece: PlacedPart, view: OutlineView) => {
+  const { along } = axesOf(piece);
+  const { toward } = OUTLINE_CAMERAS[view];
+  return Math.abs(along[0] * toward[0] + along[2] * toward[2]) >= ALIGNED;
+};
+
 const idsAt = (...pieces: (PlacedPart | undefined)[]) =>
   [...new Set(pieces.flatMap((piece) => piece?.part ?? []))].join('・');
 
 function comparePart(
   scene: Scene,
   { id, ...photo }: NonNullable<Measured['parts']>[number],
-): Item[] {
-  const { assembly, outline } = scene;
-  const [largest] = assembly.pieces
-    .flatMap((piece, i) => {
-      const seen = outline.pieces[i];
-      return piece.part === id && seen ? [{ piece, seen }] : [];
-    })
-    .toSorted((a, b) => b.seen.width * b.seen.height - a.seen.width * a.seen.height);
-  return (['width', 'height'] as const).flatMap((side) => {
+): Found[] {
+  const { outline, view } = scene;
+  const largest = largestOf(scene, id);
+  const found = (['width', 'height'] as const).flatMap((side) => {
     const value = photo[side];
     if (value === undefined) return [];
     const item = `parts.${id}.${side}`;
@@ -302,26 +442,55 @@ function comparePart(
     const all = outline.whole[side];
     const model = seen[side] / all;
     return [
-      itemOf(item, value, model, isOffLength(value, model), () =>
-        changeOf(scene, piece, side, value * all - seen[side]),
-      ),
+      itemOf(item, value, model, isOffLength(value, model), () => {
+        const target = targetOf(scene, side, value);
+        // 全体のほうがずれているだけで、この部品の大きさは合っている
+        if (scene.scale && !isOffLength(value, (value * seen[side]) / target)) return null;
+        // この部品を小さくすると、全体も一緒に小さくなる
+        if (scene.scale === null && model >= DECIDES && value < model) {
+          const [name, way] = side === 'width' ? ['幅', '横'] : ['高さ', '縦'];
+          return `全体の${name}が、部品 ${id} だけで決まっている。写真では、ほかの部品がもっと${way}へ出ているはずなので、そちらの大きさと付ける所を見直す`;
+        }
+        return changeOf(scene, piece, side, target - seen[side]);
+      }),
     ];
   });
+  const [first, second] = found;
+  // 正面を向いた円では、幅と高さの直し方が同じ。2 回分と読まれないように、1 つにする
+  if (first?.hint && second?.hint && largest && isFacing(largest.piece, view)) {
+    return [first, withoutHint(second)];
+  }
+  return found;
 }
 
-/** 増減のない段 1 段で、軸に沿って伸びる長さ (mm)。なければ、段の高さ */
-function riseOf({ pattern, assembly }: Scene, { shape }: PlacedPart): number {
+/** 見えている 1 個。いくつも見えれば、いちばん大きく見えるもの */
+const largestOf = ({ assembly, outline }: Omit<Scene, 'scale'>, id: string) =>
+  assembly.pieces
+    .flatMap((piece, i) => {
+      const seen = outline.pieces[i];
+      return piece.part === id && seen ? [{ piece, seen }] : [];
+    })
+    .toSorted((a, b) => b.seen.width * b.seen.height - a.seen.width * a.seen.height)[0];
+
+/** 増減のない段の数 (`count`) と、1 段足したときに伸びる長さ (mm)。なければ、段の高さ */
+function straightOf({ pattern, assembly }: Scene, { shape }: PlacedPart) {
   const part = pattern.parts[shape];
   const own = assembly.shapes[shape];
-  if (!part || !own) return pattern.gauge.roundMm;
-  const lines = own.form === 'tube' ? own.rings : own.rows;
+  if (!part || !own) return { count: 0, rise: pattern.gauge.roundMm };
+  // 足す段は、立った所に入る。端の丸みで寝ている段も数えられるように、編み地に沿った長さで測る
+  const lines =
+    own.form === 'tube'
+      ? own.rings.map((ring) => ({ y: ring.y, out: meanRadius(ring) }))
+      : own.rows.map(({ y }) => ({ y, out: 0 }));
   const counts = stitchCounts(part);
   const rises = counts.flatMap((count, i) => {
     const [below, above] = [lines[i], lines[i + 1]];
-    return i > 0 && count === counts[i - 1] && below && above ? [above.y - below.y] : [];
+    return i > 0 && count === counts[i - 1] && below && above
+      ? [Math.hypot(above.y - below.y, above.out - below.out)]
+      : [];
   });
   const rise = rises.length > 0 ? mean(rises) : 0;
-  return rise > 0 ? rise : pattern.gauge.roundMm;
+  return { count: rises.length, rise: rise > 0 ? rise : pattern.gauge.roundMm };
 }
 
 /**
@@ -333,6 +502,8 @@ function changeOf(
   piece: PlacedPart,
   side: 'width' | 'height',
   mm: number,
+  /** 同じ太さで、一緒に直す部品 */
+  together: readonly PlacedPart[] = [piece],
 ): string | null {
   const { pattern, assembly, view } = scene;
   const { right, up } = OUTLINE_CAMERAS[view];
@@ -340,11 +511,15 @@ function changeOf(
   const alongOf = (axis: readonly [number, number, number]) =>
     Math.abs(axis[0] * direction[0] + axis[1] * direction[1] + axis[2] * direction[2]);
   const { along, face } = axesOf(piece);
-  const id = `部品 ${piece.part}`;
+  const id = `部品 ${idsAt(...together)}`;
   const isMore = mm > 0;
   if (alongOf(along) >= ALIGNED) {
-    const rounds = Math.round(Math.abs(mm) / riseOf(scene, piece));
+    const { count, rise } = straightOf(scene, piece);
+    const rounds = Math.round(Math.abs(mm) / rise);
     if (rounds === 0) return null;
+    if (!isMore && rounds > count) {
+      return `${id} の段を、約 ${String(rounds)} 段減らす (増減のない段は ${String(count)} 段だけなので、増やし目と減らし目の段も見直す)`;
+    }
     return `${id} の増減のない段を、約 ${String(rounds)} 段${isMore ? '増やす' : '減らす'}`;
   }
   const shape = assembly.shapes[piece.shape];
@@ -365,12 +540,12 @@ function changeOf(
 function compareAccessory(
   scene: Scene,
   { id, fromBottom, gap }: NonNullable<Measured['accessories']>[number],
-): Item[] {
+): Found[] {
   const { assembly, outline, view } = scene;
   const { whole } = outline;
   const seen = assembly.accessories.filter((one) => one.accessory === id && outline.isSeen(one));
   const [first, second] = seen;
-  const items: Item[] = [];
+  const items: Found[] = [];
   if (fromBottom !== undefined) {
     const item = `accessories.${id}.fromBottom`;
     if (first === undefined) items.push(unseen(item, fromBottom));

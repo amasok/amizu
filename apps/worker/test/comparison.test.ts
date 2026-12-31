@@ -153,12 +153,13 @@ describe('差と手がかり', () => {
       0.05,
     );
     expect(hintsOf(tall)).toEqual(['whole.width']);
-    expect(tall.note).toContain('先に whole.width');
+    expect(tall.note).toContain('もう一度比べて');
     expect(tall.note).toContain('優先');
     expect(hintsOf(compare(dome({ straight: 11 - 3 }), PHOTO))).toEqual([]);
 
     const short = itemOf(compare(dome({ straight: 5 }), PHOTO), 'whole.width').hint;
-    expect(short).toContain('約 3 段増やす');
+    // 低い筒は端の丸みの割合が大きいので、1 段ずれることがある
+    expect(short).toMatch(/dome の増減のない段を、約 [34] 段増やす/);
   });
 
   it('太すぎれば、いちばん太い段の目の数で出す', () => {
@@ -174,12 +175,14 @@ describe('差と手がかり', () => {
 
   it('目の高さは付ける段、間隔は angle で出し、そのとおり直すと差が消える', () => {
     const low = compare(dome({ eye: 11, angle: 40 }), PHOTO);
-    expect(hintsOf(low)).toEqual(['accessories.eye.fromBottom', 'accessories.eye.gap']);
+    // 間隔は、付ける段の太さでも変わるので、高さを直してから出す
+    expect(hintsOf(low)).toEqual(['accessories.eye.fromBottom']);
     const height = itemOf(low, 'accessories.eye.fromBottom').hint ?? '';
     expect(height).toContain('約 2 段分上へ');
     const moved = Number(/から (\d+) 段目あたり/.exec(height)?.[1]);
-    const turned = Number(/から ±(\d+) /.exec(itemOf(low, 'accessories.eye.gap').hint ?? '')?.[1]);
     expect(moved).toBe(9);
+    const wide = compare(dome({ eye: moved, angle: 40 }), PHOTO);
+    const turned = Number(/から ±(\d+) /.exec(itemOf(wide, 'accessories.eye.gap').hint ?? '')?.[1]);
     expect(hintsOf(compare(dome({ eye: moved, angle: turned }), PHOTO))).toEqual([]);
 
     const high = itemOf(compare(dome({ eye: 7 }), PHOTO), 'accessories.eye.fromBottom').hint;
@@ -246,6 +249,120 @@ describe('差と手がかり', () => {
         }
       }
     }
+  });
+});
+
+describe('まぎらわしい形', () => {
+  const part = (id: string, rounds: object[], more: object = {}) => ({
+    id,
+    name: id,
+    start: { type: 'ring' },
+    mode: 'spiral',
+    stuffing: 'firm',
+    rounds,
+    ...more,
+  });
+  const work = (...parts: object[]) => ({ ...dome(), parts, accessories: [] });
+  const ball = (wide: number, straight: number) => [
+    ...disc(wide),
+    ...times(straight, sc(6 * wide)),
+    ...Array.from({ length: wide - 2 }, (_, i) =>
+      round({ repeat: 6, ops: [{ st: 'sc', n: wide - 2 - i }, { st: 'dec' }] }),
+    ),
+  ];
+  /** `input` を正面から撮った写真を、間違えずに読んだ値 */
+  const readPhoto = (input: { parts: object[] }) => {
+    const ids = read(input).parts.map(({ id }) => id);
+    const all = compare(input, {
+      view: 'front',
+      whole: { width: 1 },
+      parts: ids.map((id) => ({ id, width: 1, height: 1 })),
+    });
+    const of = (name: string) => Math.min(1, itemOf(all, name).model ?? 1);
+    return {
+      view: 'front',
+      whole: { width: itemOf(all, 'whole.width').model },
+      parts: ids.map((id) => ({
+        id,
+        width: of(`parts.${id}.width`),
+        height: of(`parts.${id}.height`),
+      })),
+    };
+  };
+  const hintText = ({ items = [] }: Comparison) => items.map(({ hint = '' }) => hint).join('\n');
+
+  it('腕だけが長ければ、合っている胴は直させない', () => {
+    const withArms = (length: number) =>
+      work(
+        part('body', ball(7, 8)),
+        part('arm', [...disc(2), ...times(length, sc(12))], {
+          placements: [-90, 90].map((angle) => ({ to: 'body', round: 10, angle })),
+        }),
+      );
+    const text = hintText(compare(withArms(12), readPhoto(withArms(8))));
+    expect(text).toContain('arm の増減のない段を、約 4 段減らす');
+    expect(text).not.toContain('body');
+  });
+
+  it('頭だけが短ければ、いちばん高い胴ではなく、頭を直させる', () => {
+    const snowman = (straight: number) =>
+      work(
+        part('body', ball(8, 8)),
+        part('head', ball(6, straight), { placements: [{ to: 'body', round: 22, angle: 0 }] }),
+      );
+    const text = hintText(compare(snowman(2), readPhoto(snowman(6))));
+    expect(text).toMatch(/head の増減のない段を、約 [34] 段増やす/);
+    expect(text).not.toContain('body');
+  });
+
+  it('同じ太さの底も、一緒に直すように伝える', () => {
+    const base = part('base', disc(8), {
+      stuffing: 'none',
+      placements: [{ to: 'dome', round: 16, angle: 0, attach: 'start' }],
+    });
+    const input = work(part('dome', [...disc(8), ...times(8, sc(48))], { top: 'start' }), base);
+    const text = hintText(compare(input, { view: 'front', whole: { width: 0.94 } }));
+    expect(text).toMatch(/dome・base のいちばん太い所/);
+  });
+
+  it('横から線に見える平らな部品も、全体の幅に入れる', () => {
+    const stand = part('stand', disc(9), {
+      stuffing: 'none',
+      placements: [{ to: 'body', round: 1, angle: 0 }],
+    });
+    const input = work(part('body', ball(5, 8)), stand);
+    const { size } = assemblePattern(read(input), { stitches: false });
+    const measured = { view: 'front', whole: { width: 1 }, parts: [{ id: 'stand', width: 1 }] };
+    const compared = compare(input, measured);
+    const model = itemOf(compared, 'whole.width').model ?? 0;
+    expect(Math.abs(model / (size.width / size.height) - 1)).toBeLessThan(0.05);
+    expect(itemOf(compared, 'parts.stand.width').model).toBeCloseTo(1, 1);
+  });
+
+  it('ない段を減らさせず、円の目の数で縦横の比を変えさせない', () => {
+    const flat = compare(work(part('body', ball(7, 1))), { view: 'front', whole: { width: 1.8 } });
+    expect(hintText(flat)).toContain('増減のない段は 1 段だけ');
+    const plate = compare(work(part('plate', disc(8))), { view: 'front', whole: { width: 0.75 } });
+    expect(hintText(plate)).toContain('長円');
+    expect(hintText(plate)).not.toContain('目減らす');
+  });
+
+  it('差が残っているのに手がかりがないときと、比べる項目がないときは、そう伝える', () => {
+    const tall = [...disc(4), ...times(3, round({ st: 'tr', n: 24 }))];
+    const at = (angle: number) => ({ to: 'body', round: 6, angle });
+    const input = {
+      ...work(part('body', tall)),
+      accessories: [{ ...dome().accessories[0], placements: [at(-25), at(25)] }],
+    };
+    const model = itemOf(
+      compare(input, { view: 'front', accessories: [{ id: 'eye', fromBottom: 0.5 }] }),
+      'accessories.eye.fromBottom',
+    ).model;
+    const accessories = [{ id: 'eye', fromBottom: (model ?? 0) - 0.08 }];
+    const compared = compare(input, { view: 'front', accessories });
+    expect(hintsOf(compared)).toEqual([]);
+    expect(compared.note).toContain('誤差より大きい差');
+    expect(compare(dome(), { view: 'front' }).note).toContain('比べる項目がありません');
   });
 });
 

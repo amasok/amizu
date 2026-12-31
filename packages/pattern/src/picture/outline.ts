@@ -19,6 +19,8 @@ export type Seen = { width: number; height: number };
 export type Outline = {
   /** 組み立てた個数ごと (`Assembly.pieces` と同じ順)。ほかの部品に隠れて見えなければ null */
   pieces: (Seen | null)[];
+  /** 同じ順の、隠れた所も入れた幅と高さ。いちばん大きい組にないものは null */
+  spans: (Seen | null)[];
   /** 部品を合わせた外形。付属品は入れない */
   whole: Seen & {
     /** 下の端の高さ (作品全体の座標) */
@@ -40,6 +42,8 @@ const EFFORT = {
 } as const;
 /** いちばん太い所と、同じ太さとみなす割合。まっすぐな筒では、どの高さも「いちばん太い」 */
 const AS_WIDE = 0.97;
+/** 真横を向いた平らな編み地は、面が線になって塗られない。この高さ (ピクセル) までは、線として足す */
+const EDGE_ON = 3;
 
 /**
  * いちばん大きい組を `view` から見た外形。隠れた所を除くために、絵と同じ面を小さく塗って測る。
@@ -84,6 +88,8 @@ export const outlineOf = (
   for (const { placed } of drawn) painter.draw(placed, camera, scale, x, y, 0);
   const { owners, depths } = painter;
 
+  const columnOf = (across: number) => Math.round(cell / 2 + (across - x) * scale);
+  const rowOf = (height: number) => Math.round(cell / 2 - (height - y) * scale);
   const boxes = drawn.map(() => ({ west: cell, east: -1, north: cell, south: -1 }));
   const isCounted = drawn.map(({ index }) => !without.has(assembly.pieces[index]?.part ?? ''));
   /** 1 行ごとの、外形の両端 */
@@ -112,10 +118,30 @@ export const outlineOf = (
       last = column - 1;
       edges[1] = own - 1;
     }
+    spans.forEach((span, i) => {
+      const box = boxes[i];
+      const middle = rowOf((span.south + span.north) / 2);
+      if (box === undefined || row !== middle) return;
+      if ((span.north - span.south) * scale > EDGE_ON) return;
+      const [from, to] = [columnOf(span.west), columnOf(span.east) - 1];
+      // ほかの部品の中に収まる線は、陰になって見えない
+      if (from >= first && to <= last) return;
+      box.west = Math.min(box.west, from);
+      box.east = Math.max(box.east, to);
+      box.north = Math.min(box.north, row);
+      box.south = Math.max(box.south, row);
+      if (!isCounted[i]) return;
+      if (from < first) edges[0] = i;
+      if (to > last) edges[1] = i;
+      first = Math.min(first, from);
+      last = Math.max(last, to);
+    });
     if (last >= 0) lines.push({ row, west: first, east: last, edges });
   }
-  const [top, base] = [lines[0], lines.at(-1)];
-  if (top === undefined || base === undefined) return null;
+  if (lines.length === 0) return null;
+  // 全体の端は、塗った点からではなく、面の点から正確に決める
+  const counted = spans.filter((_, i) => isCounted[i]);
+  const bottom = Math.min(...counted.map((span) => span.south));
 
   const pieces: (Seen | null)[] = assembly.pieces.map(() => null);
   drawn.forEach(({ index }, i) => {
@@ -126,24 +152,28 @@ export const outlineOf = (
       height: (box.south - box.north + 1) / scale,
     };
   });
+  const full: (Seen | null)[] = assembly.pieces.map(() => null);
+  drawn.forEach(({ index }, i) => {
+    const span = spans[i];
+    if (span) full[index] = { width: span.east - span.west, height: span.north - span.south };
+  });
   const wide = Math.max(...lines.map((line) => line.east - line.west + 1));
   const widest = lines.filter((line) => line.east - line.west + 1 >= AS_WIDE * wide);
   const [left = 0, other = 0] = widest[widest.length >> 1]?.edges ?? [];
   const pixelOf = (point: Vec3) => ({
-    column: Math.round(cell / 2 + (dot(point, right) - x) * scale),
-    row: Math.round(cell / 2 - (dot(point, up) - y) * scale),
+    column: columnOf(dot(point, right)),
+    row: rowOf(dot(point, up)),
   });
   return {
     pieces,
+    spans: full,
     whole: {
       width:
-        (Math.max(...lines.map((line) => line.east)) -
-          Math.min(...lines.map((line) => line.west)) +
-          1) /
-        scale,
-      height: (base.row - top.row + 1) / scale,
-      bottom: y - (base.row + 0.5 - cell / 2) / scale,
-      widest: widest.map(({ row }) => (base.row + 0.5 - row) / scale),
+        Math.max(...counted.map((span) => span.east)) -
+        Math.min(...counted.map((span) => span.west)),
+      height: Math.max(...counted.map((span) => span.north)) - bottom,
+      bottom,
+      widest: widest.map(({ row }) => Math.max(0, y - (row - cell / 2) / scale - bottom)),
       edges: [drawn[left]?.index ?? 0, drawn[other]?.index ?? 0],
     },
     isSeen: ({ parent, position, quaternion, sizeMm }) => {

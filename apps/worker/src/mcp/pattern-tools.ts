@@ -381,7 +381,9 @@ export function warmUp(): void {
       parts: [{ id: 'head', width: 0.1, height: 0.1 }],
       accessories: [{ id: 'eye', fromBottom: 0, gap: 0.1 }],
     });
-    compareWithPhoto(draft.pattern, draft.assembly, measured);
+    for (let i = 0; i < WARM_DRAWINGS; i += 1) {
+      compareWithPhoto(draft.pattern, draft.assembly, measured);
+    }
   }
   generateRounds({ shape: 'ellipsoid', diameter: 80, height: 100, gauge, yarn: 'A' });
 }
