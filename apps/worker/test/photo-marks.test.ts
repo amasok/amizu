@@ -261,7 +261,7 @@ describe('比率', () => {
   });
 });
 
-it('MCP の get_work と get_photo に、印と比率が入る。印がなければ、何も足さない', async () => {
+it('MCP の get_work と get_photo に、印と比率が入る。印がなければ、足すのは写真の画素数だけ', async () => {
   const work = await a.create({ size: { heightMm: 100, widthMm: null, depthMm: null } });
   const photo = await a.addPhoto(work, { content: sized(100, 200) });
   const client = await connect(server, (await tokenOf(server, 'a@example.com', 'read')).secret);
@@ -270,7 +270,8 @@ it('MCP の get_work と get_photo に、印と比率が入る。印がなけれ
   expect(await read()).not.toHaveProperty('marks');
   const get = () =>
     client.callTool({ name: 'get_photo', arguments: { workId: work.id, photoId: photo.id } });
-  expect((await get()).content).toHaveLength(1);
+  const [, plain] = (await get()).content as { text?: string }[];
+  expect(JSON.parse(plain?.text ?? '')).toEqual({ size: { width: 100, height: 200 } });
 
   await mark(a, work, photo, {
     top: at(0.5, 0),

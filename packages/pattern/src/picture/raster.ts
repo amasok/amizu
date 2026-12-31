@@ -236,6 +236,9 @@ export const createPainter = (paper: Paper, cell: number, most: number) => {
   };
 
   return {
+    /** いまのこまの点ごとの、見えている物の番号 (描いた順に 1 から。何もなければ 0) と、その奥行き */
+    owners,
+    depths,
     /** 新しいこまを始める */
     begin: (left: number, top: number) => {
       depths.fill(-Infinity);
