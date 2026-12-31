@@ -68,6 +68,24 @@ describe('標準の段', () => {
     expect(rim).toBeLessThanOrEqual(shape?.thickness ?? NaN);
   });
 
+  it('浅い円すいは、縦長の目のゲージでも、頼んだ高さから大きく外れない', () => {
+    for (const [stitchMm, roundMm, diameter, height] of [
+      [4.2, 4.5, 150, 45],
+      [3.8, 4.5, 80, 30],
+      [3.8, 4.5, 160, 60],
+    ] as const) {
+      for (const stuffing of ['firm', 'none'] as const) {
+        const { difference } = make(
+          { shape: 'cone', diameter, height },
+          { stuffing, gauge: { stitchMm, roundMm } },
+        );
+        const text = `${String(stitchMm)} × ${String(roundMm)} ${String(diameter)} ${stuffing}`;
+        // 平らに近いので、1 段の違いで高さが 1 段より大きく動く
+        expect(Math.abs(difference.height ?? NaN), text).toBeLessThan(1.5 * roundMm);
+      }
+    }
+  });
+
   it('増し目と減らし目は、間に平らな段を挟んでも、すぐ前の増減と縦に並ばない', () => {
     const { pattern } = make({ shape: 'ellipsoid', diameter: 80, height: 200 });
     const rounds = expandPart(pattern, 'p')?.rounds ?? [];

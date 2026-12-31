@@ -1,5 +1,5 @@
 import type { Op, Part, Pattern, StitchKind } from '../schema.ts';
-import { center, type Lobes, lobesOf, sampleAt, type Uneven } from './uneven.ts';
+import { center, type Lobes, lobesOf, sampleAt, smoothstep, type Uneven } from './uneven.ts';
 
 export type Gauge = Pattern['gauge'];
 
@@ -63,8 +63,21 @@ export const roundSize = (ops: readonly Op[], gauge: Gauge): RoundSize => {
   return { count, height: factor * gauge.roundMm };
 };
 
-/** 編み地が伸び縮みする割合。1 段に 6 目ずつ増やす円は、これで平らになる */
+/** 編み地が伸び縮みする割合。幅と高さが同じ目なら、1 段に 6 目ずつ増やす円は、これで平らになる */
 const GIVE = 0.95;
+/**
+ * 縦長の目で平らな円を編むと、段が目の幅まで縮んで、同じ 6 目ずつで平らになる。
+ * 傾きは、平らになる増し方に対する割合で表す
+ */
+const SQUEEZE = {
+  /** ここまでの傾きなら縮まない。1 段に 4 目ずつ (約 0.67) の円すいは、目の高さのまま立つ */
+  from: 0.7,
+  /**
+   * 縮む下限。細編みの目安のゲージは、いちばん縦長でも幅の 1.2 倍ほど。1.33 倍 (この逆数) を超えるのは
+   * 測り違いのことが多く、編み地もそこまでは縮まないので、平らにせず円すいのまま見せる
+   */
+  least: 0.75,
+} as const;
 /** 輪郭を膨らませる計算の回数 */
 const STEPS = 160;
 /** 1 回に押し出す長さ (段の高さに対する割合) */
@@ -159,6 +172,17 @@ const reachable = (natural: number, length: number, below: number) =>
   Math.min(Math.max(natural, below - length, 0), below + length);
 
 /**
+ * 半径が `spread` だけ変わる段の、編み地に沿った長さ。平らに近い段だけ、目の幅まで縮める。
+ * 増減が平らになる数を超えれば、縮まずに広がる
+ */
+const settledLength = (length: number, spread: number, { stitchMm, roundMm }: Gauge): number => {
+  const flat = Math.min(1, Math.max(SQUEEZE.least, stitchMm / roundMm));
+  const slope = Math.abs(spread) / (length * GIVE);
+  if (slope >= flat) return length * Math.min(1, slope);
+  return length * (1 - (1 - flat) * smoothstep(SQUEEZE.from, 1, slope / flat));
+};
+
+/**
  * むらのある段の、場所ごとの進む向きと長さを決める。平均の半径と段の高さは `targets` に戻すので、
  * この後の計算は、むらのない部品と同じ
  */
@@ -166,8 +190,9 @@ const swingRounds = (
   targets: Target[],
   uneven: readonly (Uneven | null)[],
   hole: number,
-  roundMm: number,
+  gauge: Gauge,
 ): (Swing | null)[] => {
+  const { roundMm } = gauge;
   let below = hole;
   let before = 0;
   let out: Float64Array | null = null;
@@ -182,16 +207,18 @@ const swingRounds = (
       target.natural = natural;
     }
     let radius = reachable(natural, length, below);
-    const slope = Math.min(1, Math.max(-1, (radius - below) / (length * GIVE)));
+    const settled = settledLength(length, radius - below, gauge);
+    const slope = Math.min(1, Math.max(-1, (radius - below) / (settled * GIVE)));
     const angle = Math.asin(slope);
     let swing: Swing | null = null;
     if (mark?.raises) {
-      swing = swingRound(mark, { angle, before, length, roundMm, first: i === 0 }, straight, below);
+      const way = { angle, before, length: settled, roundMm, first: i === 0 };
+      swing = swingRound(mark, way, straight, below);
       const [dr, dy] = [center(swing.out), center(swing.up)];
       swing.angle = Math.atan2(dr, dy);
       // 目数どおりの半径に届かない段でも、むらが小さければ、むらのない段と同じに扱う
       const rest = natural - radius;
-      radius = Math.max(0, radius + dr - length * slope);
+      radius = Math.max(0, radius + dr - settled * slope);
       target.natural = radius + rest * (1 - swing.weight);
       target.length = Math.max(LOBE.least * roundMm, Math.sqrt(dr * dr + dy * dy));
     }
@@ -310,12 +337,13 @@ type Solving = {
 export const solveRings = (
   { start, stuffing }: Pick<Part, 'start' | 'stuffing'>,
   rounds: readonly RoundSize[],
-  { stitchMm, roundMm }: Gauge,
+  gauge: Gauge,
   /** 鎖を輪にした穴の半径。なければ 0 */
   opening = 0,
   /** 段ごとの、高さと増減のむら。どの段にもなければ省く */
   uneven?: readonly (Uneven | null)[],
 ): Ring[] => {
+  const { stitchMm, roundMm } = gauge;
   const perimeter = (count: number) => count * stitchMm;
   const chain = start.type === 'chain' ? perimeter(start.count) : 0;
   const thin = stitchMm * 0.25;
@@ -335,19 +363,21 @@ export const solveRings = (
   const inner = sized[0];
   const gap = inner === undefined || chain > 0 ? 0 : inner.natural - inner.length;
   const hole = opening > 0 ? opening : Math.max(0, gap);
-  const swings = uneven && swingRounds(sized, uneven, hole, roundMm);
+  const swings = uneven && swingRounds(sized, uneven, hole, gauge);
 
   const naturals = smooth(sized.map(({ natural }) => natural));
   const targets = sized.map((size, i) => ({ ...size, natural: naturals[i] ?? size.natural }));
 
   const points: Solving[] = [{ y: 0, radius: hole, natural: hole, length: 0 }];
   let below = { y: 0, radius: hole };
-  for (const { natural, length } of targets) {
-    const radius = reachable(natural, length, below.radius);
+  targets.forEach(({ natural, length: full }, i) => {
+    const radius = reachable(natural, full, below.radius);
+    // 山のある段の長さは、縮めた後の平均になっている
+    const length = swings?.[i] ? full : settledLength(full, radius - below.radius, gauge);
     const slope = Math.min(1, Math.abs(radius - below.radius) / (length * GIVE));
     below = { y: below.y + length * Math.sqrt(1 - slope * slope), radius };
     points.push({ ...below, natural, length });
-  }
+  });
   inflate(points, PRESSURE[stuffing]);
 
   const base = points[0]?.y ?? 0;

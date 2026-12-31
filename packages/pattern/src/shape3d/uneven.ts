@@ -53,7 +53,8 @@ const EXTRA_WINDOW = 5;
  */
 const GATHERED = { from: 1.1, to: 2 } as const;
 
-const smoothstep = (from: number, to: number, value: number) => {
+/** `from` から `to` まで、0 から 1 へなだらかに増える */
+export const smoothstep = (from: number, to: number, value: number) => {
   const t = Math.min(1, Math.max(0, (value - from) / (to - from)));
   return t * t * (3 - 2 * t);
 };

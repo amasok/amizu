@@ -310,6 +310,9 @@ export const generateRounds = (input: GenerateInput): GenerateResult => {
   // 目数の丸めで、前と同じ段になることが多い
   const known = new Map<string, ReturnType<typeof build>>();
   let solved = 0;
+  // 低すぎた高さと高すぎた高さのうち、いちばん新しいもの
+  let low: { tall: number; off: number } | null = null;
+  let high: { tall: number; off: number } | null = null;
   for (let i = 0; i < TRIES && solved < ROUNDS_TO_SOLVE; i += 1) {
     const counted = countStitches(input, radius, tall);
     if (!counted.ok) {
@@ -326,7 +329,16 @@ export const generateRounds = (input: GenerateInput): GenerateResult => {
     if (best === null || made.error < best.error) best = made;
     // 目数の丸めを越えられるように、差をそのまま足し引きする
     radius = Math.max(radius - made.difference.diameter / 2, input.diameter / 4);
-    tall = Math.max(tall - (made.difference.height ?? 0), (height ?? 0) / 4);
+    const off = made.difference.height ?? 0;
+    if (off < 0) low = { tall, off };
+    else if (off > 0) high = { tall, off };
+    if (low !== null && high !== null && low.tall < high.tall) {
+      // 浅い円すいは、1 段の違いで高さが大きく動く。差をそのまま引くと行き過ぎるので、間をとる
+      const share = low.off / (low.off - high.off);
+      tall = low.tall + (high.tall - low.tall) * Math.min(0.8, Math.max(0.2, share));
+    } else {
+      tall = Math.max(tall - off, (height ?? 0) / 4);
+    }
   }
   if (best === null) return { ok: false, issues: failure === null ? [] : [failure] };
   const { part, size, difference } = best;
